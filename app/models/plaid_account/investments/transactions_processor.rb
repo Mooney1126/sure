@@ -7,7 +7,6 @@ class PlaidAccount::Investments::TransactionsProcessor
     "buy" => "Buy",
     "sell" => "Sell",
     "cancel" => "Other",
-    "cash" => "Other",
     "fee" => "Fee",
     "transfer" => "Transfer",
     "dividend" => "Dividend",
@@ -25,6 +24,9 @@ class PlaidAccount::Investments::TransactionsProcessor
   # type's label is right: "fee" with subtype "interest" can be margin interest
   # charged. Those types have no entry here and fall back to PLAID_TYPE_TO_LABEL.
   # A "buy" with subtype "contribution" is decided by #contribution_buy_label.
+  # Any other "cash" subtype gets no label, so the adapter labels it from its
+  # name; a cash contribution or withdrawal stays Other, since its name ("401k
+  # contribution") would label it a Contribution.
   PLAID_SUBTYPE_TO_LABEL = {
     "cash" => {
       "dividend" => "Dividend",
@@ -33,7 +35,9 @@ class PlaidAccount::Investments::TransactionsProcessor
       # A fund's capital-gain distribution is income paid in cash, as a dividend is.
       "long-term capital gain" => "Dividend",
       "short-term capital gain" => "Dividend",
-      "interest" => "Interest"
+      "interest" => "Interest",
+      "contribution" => "Other",
+      "withdrawal" => "Other"
     },
     "buy" => {
       "dividend reinvestment" => "Reinvestment"
@@ -138,8 +142,11 @@ class PlaidAccount::Investments::TransactionsProcessor
 
       return contribution_buy_label if plaid_type == "buy" && plaid_subtype == "contribution"
 
-      PLAID_SUBTYPE_TO_LABEL.dig(plaid_type, plaid_subtype) ||
-        PLAID_TYPE_TO_LABEL[plaid_type] || "Other"
+      subtype_label = PLAID_SUBTYPE_TO_LABEL.dig(plaid_type, plaid_subtype)
+      return subtype_label if subtype_label
+      return if plaid_type == "cash"
+
+      PLAID_TYPE_TO_LABEL[plaid_type] || "Other"
     end
 
     # A buy with subtype "contribution" is money arriving from outside when
