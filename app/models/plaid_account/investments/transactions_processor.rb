@@ -144,7 +144,7 @@ class PlaidAccount::Investments::TransactionsProcessor
 
       subtype_label = PLAID_SUBTYPE_TO_LABEL.dig(plaid_type, plaid_subtype)
       return subtype_label if subtype_label
-      return if plaid_type == "cash"
+      return unmapped_cash_label(transaction) if plaid_type == "cash"
 
       PLAID_TYPE_TO_LABEL[plaid_type] || "Other"
     end
@@ -165,6 +165,14 @@ class PlaidAccount::Investments::TransactionsProcessor
     def contribution_cash_leg?(transaction)
       plaid_type = transaction["type"]&.downcase
       plaid_type == "contribution" || (plaid_type == "cash" && transaction["subtype"]&.downcase == "contribution")
+    end
+
+    # Left unlabelled so the adapter can label it from the name, except where
+    # that name reads as a contribution: Plaid sorts contributions into their
+    # own subtype, so a 401k-style name under any other cash subtype, such as
+    # a distribution, is not one.
+    def unmapped_cash_label(transaction)
+      "Other" if import_adapter.detect_activity_label(transaction["name"], transaction["amount"]) == "Contribution"
     end
 
     def transactions
