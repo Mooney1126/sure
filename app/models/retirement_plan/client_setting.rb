@@ -1,7 +1,11 @@
 # Planner settings an API client keeps for a retirement plan that the plan's
-# own columns cannot express: its withdrawal rule, asset mix, simulation
-# method, tax and spending changes. The server stores and validates them but
-# does not compute with them.
+# own columns cannot express, such as tax and spending changes. The server
+# stores and validates them but does not compute with them.
+#
+# method, stocks, rule and floor predate the plan's own projection columns.
+# They are still accepted and stored, and a change to one is applied to its
+# column (see RetirementPlan::Editor::LEGACY_SETTINGS), which is what the
+# server computes with.
 #
 # The keys are a closed, versioned list, so a client cannot park arbitrary
 # data here and two clients agree on what each key means. A new key or a

@@ -1,6 +1,7 @@
 # The figures the retirement planner computes for a plan, gathered for one
 # reference date: the simple FIRE figures, the year-by-year path, the FIRE
-# solution, the milestones and, on request, the Monte Carlo run.
+# solution, the milestones, the chance-of-success projection and, on
+# request, the legacy Monte Carlo run.
 #
 # Read-only and computed on each call; nothing here is stored. The path
 # follows the plan's mode as the planner's milestones expect: a traditional
@@ -52,6 +53,14 @@ class RetirementPlan::Report
       confident_year: (run.confident_year(plan.success_target) if confident_year),
       heatmap: (run.heatmap if heatmap)
     }
+  end
+
+  # The chance-of-success result (RetirementPlan#outlook_result), cached.
+  # Nil for an unsaved plan and while the plan cannot be run.
+  def outlook
+    return nil unless plan.persisted?
+
+    RetirementPlan::OutlookCache.fetch(plan, as_of: as_of)
   end
 
   def unconverted_account_count

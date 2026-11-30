@@ -37,6 +37,8 @@ class Api::V1::RetirementPlansControllerTest < ActionDispatch::IntegrationTest
     assert_equal "traditional", body["mode"]
     assert_equal 0.12, body["return_volatility"]
     assert_equal 0.9, body["success_target"]
+    assert_equal [ "historical", 0.6, 0.001, "constant", nil, false ],
+                 body.values_at("projection_method", "stock_share", "annual_fee", "withdrawal_strategy", "spending_floor", "custom_returns")
     assert_equal [], body["streams"]
     assert_equal [], body["funding_account_ids"]
     assert_equal({ "schema_version" => 1, "settings" => {} }, body["client_settings"])
@@ -345,6 +347,95 @@ class Api::V1::RetirementPlansControllerTest < ActionDispatch::IntegrationTest
     assert_nil body["monte_carlo"]["heatmap"]
   end
 
+  test "the projection carries the chance-of-success result" do
+    plan = RetirementPlan.create!(user: @user, birth_year: 1970, end_age: 95, retirement_date: Date.new(2035, 1, 1))
+    account = own_account(balance: 900_000)
+    Balance.create!(account: account, date: Date.current, balance: 900_000, currency: "USD")
+    plan.streams.create!(kind: "expense", name: "Living", annual_amount: 36_000)
+
+    get projection_api_v1_retirement_plan_url, headers: api_headers(@read_only_key)
+
+    assert_response :success
+    outlook = response.parsed_body["outlook"]
+    assert_equal [ "ok", "historical", "historical", "constant", "never_runs_out" ],
+                 outlook.values_at("status", "method", "requested_method", "withdrawal_strategy", "success_definition")
+    assert_equal [ 2035, 65, 30 ], outlook.values_at("retirement_year", "retirement_age", "retired_years")
+    assert_equal (outlook["success_rate"] * 100).floor, outlook["success_percent"]
+    assert_equal %w[p10 p50 p90], outlook["percentiles"].keys
+    assert_equal outlook["ages"].size, outlook["percentiles"]["p50"].size
+    assert_equal Date.current.year - 1970, outlook["ages"].first
+    assert_equal 94, outlook["ages"].last
+    assert_equal %w[p10 p50], outlook["ending_balance"].keys
+    assert_equal [ 1929, 1966, 2000 ], outlook["cohorts"].map { |c| c["start_year"] }
+    assert_equal %w[complete depletion_age end_balance start_year through_age through_year], outlook["worst_cohort"].keys.sort
+    assert_equal 0.6, outlook["assumptions"]["stock_share"]
+    assert_equal 1871, outlook["assumptions"]["data_first_year"]
+    assert_in_delta 0.055, outlook["assumptions"]["median_real_return"], 0.01
+    assert_nil outlook["confident_year"]
+    assert_not_nil response.parsed_body["monte_carlo"], "the legacy Monte Carlo stays"
+  end
+
+  test "the projection refuses a success rate when nothing is spent once retired" do
+    plan = RetirementPlan.create!(user: @user, birth_year: 1970, end_age: 95, retirement_date: Date.new(2035, 1, 1))
+    plan.streams.create!(kind: "expense", name: "Rent", annual_amount: 20_000, end_year: 2034)
+
+    get projection_api_v1_retirement_plan_url, headers: api_headers(@read_only_key)
+
+    outlook = response.parsed_body["outlook"]
+    assert_equal "no_retirement_spending", outlook["status"]
+    assert_nil outlook["success_rate"]
+    assert_nil outlook["success_percent"]
+    assert_equal({}, outlook["percentiles"])
+  end
+
+  test "in FIRE mode the projection names the confident and median-markets years" do
+    plan = RetirementPlan.create!(user: @user, birth_year: 1970, end_age: 95, mode: "fire")
+    plan.streams.create!(kind: "expense", name: "Living", annual_amount: 36_000)
+    RetirementPlan::Outlook.any_instance.stubs(:search).returns(confident_year: 2036, median_year: 2033)
+
+    get projection_api_v1_retirement_plan_url, headers: api_headers(@read_only_key)
+
+    outlook = response.parsed_body["outlook"]
+    assert_equal [ 2036, 2033, 2036 ], outlook.values_at("confident_year", "median_year", "retirement_year")
+  end
+
+  test "the projection settings can be set and are shown" do
+    patch_plan({ projection_method: "parametric", stock_share: 0.75, annual_fee: 0.002, withdrawal_strategy: "guardrails",
+                 spending_floor: 28_000, custom_returns: false }, lock_version: 0)
+
+    assert_response :success
+    body = response.parsed_body
+    assert_equal [ "parametric", 0.75, 0.002, "guardrails", 28_000.0, false ],
+                 body.values_at("projection_method", "stock_share", "annual_fee", "withdrawal_strategy", "spending_floor", "custom_returns")
+    plan = RetirementPlan.find_by!(user: @user)
+    assert_in_delta plan.effective_expected_return.to_f, body["effective_expected_return"], 1e-9
+    assert_in_delta plan.effective_return_volatility.to_f, body["effective_return_volatility"], 1e-9
+  end
+
+  test "invalid projection settings are refused and nothing is saved" do
+    { projection_method: "tarot", stock_share: 1.2, annual_fee: 0.06, withdrawal_strategy: "yolo", spending_floor: -5 }.each do |key, value|
+      patch_plan({ key => value }, lock_version: 0)
+
+      assert_response :unprocessable_entity, key.to_s
+      assert_equal "validation_failed", response.parsed_body["error"]
+      assert_not RetirementPlan.exists?(user: @user)
+    end
+  end
+
+  test "an older client's method and stocks settings now drive the projection" do
+    patch_plan({ client_settings: { settings: { method: "monte_carlo", stocks: 0.9 } } }, lock_version: 0)
+
+    assert_response :success
+    assert_equal [ "parametric", 0.9 ], response.parsed_body.values_at("projection_method", "stock_share")
+    assert_equal({ "method" => "monte_carlo", "stocks" => 0.9 }, response.parsed_body["client_settings"]["settings"])
+  end
+
+  test "setting an expected return turns custom returns on, as an older client expects" do
+    patch_plan({ expected_annual_return: 0.07 }, lock_version: 0)
+
+    assert_equal [ true, 0.07 ], response.parsed_body.values_at("custom_returns", "effective_expected_return")
+  end
+
   test "the projection of a plan with no birth year has no path" do
     get projection_api_v1_retirement_plan_url, headers: api_headers(@read_only_key)
 
@@ -355,6 +446,7 @@ class Api::V1::RetirementPlansControllerTest < ActionDispatch::IntegrationTest
     assert_nil body["fire_solution"]
     assert_nil body["monte_carlo"]
     assert_equal [], body["milestones"]
+    assert_nil body["outlook"]
   end
 
   test "the projection requires the read scope and authentication" do

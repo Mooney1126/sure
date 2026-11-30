@@ -30,13 +30,30 @@ class RetirementPlan < ApplicationRecord
   validates :return_volatility, presence: true, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }
   validates :success_target, presence: true, numericality: { greater_than: 0, less_than_or_equal_to: 1 }
 
+  # The chance-of-success projection (RetirementPlan::Outlook). Mirrors the
+  # database checks.
+  PROJECTION_METHODS = RetirementPlan::Outlook::METHODS
+  WITHDRAWAL_STRATEGIES = RetirementPlan::WithdrawalStrategy::NAMES
+  MAX_ANNUAL_FEE = BigDecimal("0.05")
+  validates :projection_method, inclusion: { in: PROJECTION_METHODS }
+  validates :withdrawal_strategy, inclusion: { in: WITHDRAWAL_STRATEGIES }
+  validates :stock_share, presence: true, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }
+  validates :annual_fee, presence: true, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_ANNUAL_FEE }
+  validates :spending_floor, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+  validates :custom_returns, inclusion: { in: [ true, false ] }
+
+  # A client or form that changes the expected return or volatility means the
+  # plan to use them, unless it says otherwise in the same change.
+  before_validation :use_custom_returns, if: -> { (will_save_change_to_expected_annual_return? || will_save_change_to_return_volatility?) && !will_save_change_to_custom_returns? }
+
   # The user's saved plan, or an unsaved one carrying the column defaults.
   # Never writes: opening a page must not create a row.
   def self.for(user)
     find_by(user: user) || new(user: user)
   end
 
-  PERCENT_ATTRIBUTES = %i[safe_withdrawal_rate expected_annual_return savings_rate inflation_rate return_volatility success_target].freeze
+  PERCENT_ATTRIBUTES = %i[safe_withdrawal_rate expected_annual_return savings_rate inflation_rate return_volatility success_target
+                          stock_share annual_fee].freeze
 
   # The form speaks in percent; the columns hold fractions. Blank stays blank,
   # which for the savings rate means "derive it". Input that is not a number
@@ -155,7 +172,7 @@ class RetirementPlan < ApplicationRecord
     RetirementPlan::Milestones.new(
       rows: simulation.rows, current_assets: simulation.current_assets,
       fi_number: projection(as_of: as_of).fi_number,
-      expected_annual_return: expected_annual_return, inflation_rate: inflation_rate,
+      expected_annual_return: effective_expected_return, inflation_rate: inflation_rate,
       retirement_year: retirement_date&.year, path_retirement_year: simulation.retirement_year,
       first_year: as_of.year, first_year_fraction: simulation.first_year_fraction, birth_year: birth_year
     ).all
@@ -192,24 +209,88 @@ class RetirementPlan < ApplicationRecord
     RetirementPlan::MonteCarlo.new(
       simulation_inputs: simulation_inputs(as_of:), retirement_year: year,
       annual_income: projection.annual_income, savings_rate: projection.effective_savings_rate,
-      volatility: return_volatility, seed: monte_carlo_seed, paths: MONTE_CARLO_PATHS
+      volatility: effective_return_volatility, seed: monte_carlo_seed, paths: MONTE_CARLO_PATHS
     )
   end
 
-  # The run's answers as plain values, so a caller can cache them. The
-  # confident year is a full run for each candidate year and only FIRE mode
-  # shows it, so it is searched for only there.
-  def monte_carlo_result(as_of:)
-    mc = monte_carlo(as_of: as_of)
-    return nil if mc.nil?
+  # --- Market assumptions and the chance-of-success projection ---------------
 
-    {
-      as_of: as_of, retirement_year: mc.retirement_year, success_rate: mc.success_rate,
-      stress_success_rate: mc.stress_success_rate,
-      confident_year: (mc.confident_year(success_target) if mode == "fire"),
-      percentiles: mc.percentiles, heatmap: mc.heatmap,
-      expected_annual_return: mc.expected_annual_return, savings_rate: mc.savings_rate
+  # What the plan's mix of stocks and bonds earned in real terms over the
+  # market history, after its fee.
+  def market_assumptions
+    RetirementPlan::MarketHistory.default.stats(stock_share: stock_share, fee: annual_fee)
+  end
+
+  # The compound yearly return before inflation that the year-by-year
+  # planner and the API's legacy Monte Carlo grow at: the plan's own figure
+  # when it keeps custom returns, otherwise the mix's historical compound
+  # real return carried over the plan's inflation.
+  def effective_expected_return
+    return expected_annual_return if custom_returns
+
+    ((1 + market_assumptions.median_return.to_d) * (1 + inflation_rate.to_d) - 1).round(4)
+  end
+
+  def effective_return_volatility
+    return return_volatility if custom_returns
+
+    market_assumptions.volatility.to_d.round(4)
+  end
+
+  # The compound real return and volatility of the parametric method.
+  def parametric_return
+    return market_assumptions.median_return unless custom_returns
+
+    ((1 + expected_annual_return.to_d) / (1 + inflation_rate.to_d) - 1).to_f
+  end
+
+  def parametric_volatility
+    custom_returns ? return_volatility.to_f : market_assumptions.volatility
+  end
+
+  # The chance-of-success run for this plan. Nil on the same terms as
+  # #monte_carlo, and when the plan has no year before its end age.
+  def outlook(as_of:)
+    return nil if new_record? || !plannable?(as_of)
+    return nil if birth_year + end_age - 1 < as_of.year
+
+    inputs = simulation_inputs(as_of:)
+    RetirementPlan::Outlook.new(
+      as_of: as_of, current_assets: inputs[:current_assets], annual_contribution: inputs[:annual_contribution],
+      streams: inputs[:streams], birth_year: birth_year, end_age: end_age,
+      method: projection_method, withdrawal_strategy: withdrawal_strategy, withdrawal_rate: safe_withdrawal_rate,
+      stock_share: stock_share, fee: annual_fee, spending_floor: spending_floor, inflation_rate: inflation_rate,
+      parametric_return: parametric_return, parametric_volatility: parametric_volatility,
+      seed: monte_carlo_seed
+    )
+  end
+
+  # The projection's answers as plain values, so a caller can cache them.
+  # Nil while the plan cannot be run (see #outlook) or has no retirement year
+  # inside it. `status` is :no_retirement_spending, with no figures, when no
+  # spending line is in force once retired: the money could not run out.
+  #
+  # In FIRE mode the run is for the confident year (the earliest whose
+  # success rate reaches the target), else the median-markets year, else the
+  # last year of the plan.
+  def outlook_result(as_of:)
+    run = outlook(as_of: as_of)
+    return nil if run.nil?
+
+    search = run.search(success_target) if mode == "fire"
+    year = mode == "fire" ? (search[:confident_year] || search[:median_year] || run.last_year) : retirement_date&.year
+    return nil if year.nil? || year > run.last_year
+
+    base = {
+      as_of: as_of, method: run.projection_method, requested_method: run.requested_method,
+      withdrawal_strategy: withdrawal_strategy, flexible: run.flexible?,
+      success_definition: run.flexible? ? :spending_floor : :never_runs_out,
+      confident_year: search&.dig(:confident_year), median_year: search&.dig(:median_year),
+      data_first_year: run.history.first_year, data_last_year: run.history.last_year
     }
+    return base.merge(status: :no_retirement_spending, retirement_year: year) unless run.spending_in_retirement?(year)
+
+    base.merge(status: :ok, **run.result(year), cohorts: run.cohorts(year), worst_cohort: run.worst_cohort(year))
   end
 
   # The accounts a user may fund the plan from: the ones the default funding
@@ -258,6 +339,10 @@ class RetirementPlan < ApplicationRecord
   end
 
   private
+    def use_custom_returns
+      self.custom_returns = true
+    end
+
     def non_numeric_percents
       @non_numeric_percents ||= Set.new
     end
@@ -294,7 +379,7 @@ class RetirementPlan < ApplicationRecord
         as_of: as_of,
         current_assets: funding_total(as_of),
         annual_contribution: projection(as_of: as_of).annual_contribution,
-        expected_annual_return: expected_annual_return,
+        expected_annual_return: effective_expected_return,
         inflation_rate: inflation_rate,
         streams: RetirementPlan::Simulation.value_streams_on(streams_as_of(as_of).streams, as_of: as_of, inflation_rate: inflation_rate),
         birth_year: birth_year,

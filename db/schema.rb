@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_170000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -2358,16 +2358,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_170000) do
     t.decimal "success_target", precision: 5, scale: 4, default: "0.9", null: false
     t.datetime "updated_at", null: false
     t.uuid "user_id", null: false
+    t.string "projection_method", default: "historical", null: false
+    t.decimal "stock_share", precision: 5, scale: 4, default: "0.6", null: false
+    t.decimal "annual_fee", precision: 5, scale: 4, default: "0.001", null: false
+    t.string "withdrawal_strategy", default: "constant", null: false
+    t.decimal "spending_floor", precision: 19, scale: 4
+    t.boolean "custom_returns", default: false, null: false
     t.index ["user_id"], name: "index_retirement_plans_on_user_id", unique: true
+    t.check_constraint "annual_fee >= 0::numeric AND annual_fee <= 0.05", name: "chk_retirement_plans_annual_fee"
     t.check_constraint "birth_year IS NULL OR birth_year >= 1900 AND birth_year <= 2100", name: "chk_retirement_plans_birth_year"
     t.check_constraint "end_age >= 50 AND end_age <= 120", name: "chk_retirement_plans_end_age"
     t.check_constraint "expected_annual_return > '-1'::integer::numeric AND expected_annual_return <= 1::numeric", name: "chk_retirement_plans_expected_annual_return"
     t.check_constraint "inflation_rate > '-1'::integer::numeric AND inflation_rate <= 1::numeric", name: "chk_retirement_plans_inflation_rate"
     t.check_constraint "mode::text = ANY (ARRAY['traditional'::character varying::text, 'fire'::character varying::text])", name: "chk_retirement_plans_mode"
+    t.check_constraint "projection_method::text = ANY (ARRAY['historical'::character varying, 'bootstrap'::character varying, 'parametric'::character varying]::text[])", name: "chk_retirement_plans_projection_method"
     t.check_constraint "return_volatility >= 0::numeric AND return_volatility <= 1::numeric", name: "chk_retirement_plans_return_volatility"
     t.check_constraint "safe_withdrawal_rate > 0::numeric AND safe_withdrawal_rate <= 1::numeric", name: "chk_retirement_plans_safe_withdrawal_rate"
     t.check_constraint "savings_rate IS NULL OR savings_rate >= 0::numeric AND savings_rate <= 1::numeric", name: "chk_retirement_plans_savings_rate"
+    t.check_constraint "spending_floor IS NULL OR spending_floor >= 0::numeric", name: "chk_retirement_plans_spending_floor"
+    t.check_constraint "stock_share >= 0::numeric AND stock_share <= 1::numeric", name: "chk_retirement_plans_stock_share"
     t.check_constraint "success_target > 0::numeric AND success_target <= 1::numeric", name: "chk_retirement_plans_success_target"
+    t.check_constraint "withdrawal_strategy::text = ANY (ARRAY['constant'::character varying, 'guardrails'::character varying, 'percent'::character varying, 'vpw'::character varying]::text[])", name: "chk_retirement_plans_withdrawal_strategy"
   end
 
   create_table "rule_actions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

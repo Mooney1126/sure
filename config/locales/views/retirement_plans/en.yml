@@ -6,7 +6,7 @@ en:
     form:
       safe_withdrawal_rate: Safe withdrawal rate (%)
       safe_withdrawal_rate_hint: The share of your portfolio you plan to live on each year. 4% is the common rule of thumb.
-      expected_annual_return: Expected annual return (%)
+      expected_annual_return: Expected annual return before inflation (%)
       savings_rate: Savings rate (%)
       savings_rate_placeholder: Worked out from your income and spending
       savings_rate_hint: "Leave blank to use what you actually save, from your median monthly income and spending. The rate applies to your tracked income of %{income} a year."
@@ -23,9 +23,32 @@ en:
       birth_year: Year of birth
       end_age: Plan to age
       inflation_rate: Inflation (%)
-      returns_hint: The expected return is your yearly compound return before inflation. Figures are before tax.
+      inflation_rate_hint: Used for the year-by-year table, which is in future money, and for the bell-curve method. The historical methods use each year's actual inflation. Figures are before tax.
+      projection_heading: Chance of success
+      projection_method: Test the plan against
+      projection_method_hint: History replays every past period; the two simulations draw thousands of possible futures.
+      projection_methods:
+        historical: Every period in market history (backtest)
+        bootstrap: Simulated markets built from history
+        parametric: Simulated markets on a bell curve
+      stock_share: Stocks (%)
+      stock_share_hint: The rest is in 10-year government bonds, rebalanced each year. 60% is a common balanced mix.
+      annual_fee: Yearly fees (%)
+      annual_fee_hint: What your funds and accounts cost each year. Low-cost index funds are around 0.1%.
+      withdrawal_strategy: In retirement, spend
+      withdrawal_strategy_hint: Flexible spending cuts back in bad markets and spends more in good ones, so the money rarely runs out; success then means spending never falls below your floor.
+      withdrawal_strategies:
+        constant: The same amount each year, rising with inflation (4% rule)
+        guardrails: Adjust 10% when withdrawals drift 20% from the start (guardrails)
+        percent: A fixed share of the portfolio each year (your withdrawal rate)
+        vpw: A share that rises with age, spending the money down (VPW)
+      spending_floor: Spending floor, per year
+      spending_floor_placeholder: 75% of planned spending
+      spending_floor_hint: For flexible spending only. The least you could live on in today's money, counting income such as a pension.
+      custom_returns: Use my own return assumptions
+      custom_returns_hint: Off, returns come from market history for your mix of stocks and bonds. On, the year-by-year table and the bell-curve method use the figures below. Changing them turns this on.
       return_volatility: Return volatility (%)
-      return_volatility_hint: How far a year's return typically strays from the expected one. 12% is roughly a balanced portfolio; shares alone vary more.
+      return_volatility_hint: How far a year's return typically strays from the expected one. Used by the bell-curve method.
       funding_accounts: Fund the plan from
       funding_accounts_hint: Tick the accounts your plan draws on. With none ticked, it uses all your cash, investment and crypto accounts.
       success_target: Confidence target (%)
@@ -60,8 +83,8 @@ en:
       unconverted_accounts:
         one: 1 account is left out of the plan because it has no exchange rate for today.
         other: "%{count} accounts are left out of the plan because they have no exchange rate for today."
-      monte_carlo: Chance of success
-      monte_carlo_loading: Running %{paths} simulations of your plan.
+      outlook: Chance of success
+      outlook_loading: Testing your plan against market history.
       streams: Spending and income
       add_stream: Add
       streams_explainer: These lines drive your plan year by year. Your financial independence number is worked out from your spending over the last 12 months until you change the amount of your living-costs line; from then on it uses that line.
@@ -90,11 +113,11 @@ en:
         retirement_date: Add a retirement date in settings, or switch to retiring as early as the money allows.
         years: Your settings leave no years to plan. Check your year of birth, the age you plan to and your retirement date.
       outcome:
-        fire: "On expected returns, you could retire in %{year}, at %{age}, and the money lasts to the end of the plan."
-        fire_unreachable: "On expected returns, no retirement year lasts to %{end_age}. Retiring at the last possible year, the money runs out at %{age}."
-        lasts: "On expected returns, the money lasts to %{end_age}."
-        runs_out: "On expected returns, the money runs out at %{age}."
-      assumptions: Expected returns, not a forecast. Before tax. Growth is a single yearly rate across all your funding accounts.
+        fire: "In median markets, you could retire in %{year}, at %{age}, and the money lasts to the end of the plan. That is about a 50% chance; see the chance of success for a safer year."
+        fire_unreachable: "In median markets, no retirement year lasts to %{end_age}. Retiring at the last possible year, the money runs out at %{age}."
+        lasts: "In median markets, the money lasts to %{end_age}."
+        runs_out: "In median markets, the money runs out at %{age}."
+      assumptions: "One steady return every year, %{rate} before inflation, not a forecast. Before tax."
       chart: Portfolio at each year end, in today's money
       table_label: Your plan year by year
       columns:
@@ -148,15 +171,63 @@ en:
         success: Saved
       destroy:
         success: Deleted
-    monte_carlo:
-      unavailable: This plan can't be simulated. Check your year of birth, the age you plan to and your retirement date.
-      success_rate: Chance the money lasts
-      success_rate_hint: "Share of %{paths} simulated markets in which the money lasts to the end of the plan, retiring in %{year}."
-      stress: If the worst years come first
-      stress_hint: The same returns, with each simulation's worst years at the start of retirement.
+    outlook:
+      unavailable: This plan can't be tested. Check your year of birth, the age you plan to and your retirement date.
+      no_spending: No spending is planned once you retire, so there is nothing for the money to run out on. Add your retirement spending to see a chance of success.
+      settings_line: "%{method} · %{strategy}"
+      fell_back: Your plan is longer than the market record, so it is tested on simulated markets built from history instead.
+      methods:
+        historical: Market history
+        bootstrap: Simulated from history
+        parametric: Bell-curve simulation
+      strategies:
+        constant: Same spending each year
+        guardrails: Guardrails
+        percent: Fixed share of the portfolio
+        vpw: Variable percentage (VPW)
+      percent: "%{value}%"
+      success_rate: "Chance of success, retiring in %{year}"
+      definition:
+        never_runs_out: "Share of cases in which the money pays all planned spending to %{end_age}."
+        floor: "Share of cases in which spending never falls below your floor of %{floor} a year."
+        default_floor: "Share of cases in which spending never falls below %{share} of what you planned."
+      basis:
+        historical:
+          one: "Tested on 1 period of market history, %{first}–%{last}."
+          other: "Tested on %{count} periods of market history, %{first}–%{last}."
+        bootstrap:
+          one: "Across 1 simulated market built from %{first}–%{last}."
+          other: "Across %{paths} simulated markets built from %{first}–%{last}."
+        parametric:
+          one: "Across 1 simulated market."
+          other: "Across %{paths} simulated markets."
       confident_year: "Earliest retirement at %{target} confidence"
       at_age: "at %{age}"
       no_confident_year: "No retirement year reaches the target before %{end_age}."
-      heatmap: Chance of success by expected return (rows) and savings rate (columns)
-      heatmap_axes: Return / savings
-      assumptions: "Yearly returns vary around the expected return with %{volatility} volatility, independently each year. Before tax."
+      median_year: In median markets
+      median_year_hint: "at %{age}, about a 50% chance"
+      ending_balance: "Left at %{age}, median"
+      ending_balance_hint: "%{p10} in the worst 10% of cases"
+      ending_balance_line: "Left at %{age}: %{p50} in the median case, %{p10} in the worst 10%."
+      retired_years:
+        one: "1 year of retirement, from %{from} in %{year} to %{to}."
+        other: "%{count} years of retirement, from %{from} in %{year} to %{to}."
+      failure: "When the money runs short, it typically runs out at %{age}, leaving %{shortfall} of spending unpaid on average."
+      failure_floor: "When spending can't be kept above the floor, that typically happens at %{age}, leaving %{shortfall} short of the floor on average."
+      chart: Portfolio by age, in today's money
+      age_template: "Age {age}"
+      table_toggle: Show as a table
+      columns:
+        age: Age
+        p10: Worst 10%
+        p50: Median
+        p90: Best 10%
+      cohorts_title: If you had retired into past markets
+      cohort:
+        lasts: "%{year}: the money lasts, with %{balance} left at %{age}."
+        runs_out: "%{year}: the money runs out at %{age}."
+        below_floor: "%{year}: spending falls below the floor at %{age}."
+        incomplete: "%{year}: %{balance} at %{age} when the record ends in %{through}."
+      worst_cohort: "Worst start for this plan, %{line}"
+      assumptions: "%{stocks} stocks, %{fee} yearly fees: a median real return of %{median} a year (average %{mean}) with %{volatility} volatility, from US markets %{first}–%{last} (Robert Shiller's data). In today's money, before tax."
+      assumptions_custom: "Your own assumptions: %{return} compound return before inflation, %{volatility} volatility, %{inflation} inflation. In today's money, before tax."

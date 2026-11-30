@@ -76,3 +76,49 @@ if monte_carlo
 else
   json.monte_carlo nil
 end
+
+# The chance-of-success projection (RetirementPlan#outlook_result). Money is
+# in today's money; ages[i] and each percentiles series' i-th value are the
+# end of year first_year + i.
+outlook = @outlook
+if outlook
+  assumptions = plan.market_assumptions
+  ok = outlook[:status] == :ok
+  json.outlook do
+    json.status outlook[:status].to_s
+    json.set! :method, outlook[:method]
+    json.requested_method outlook[:requested_method]
+    json.withdrawal_strategy outlook[:withdrawal_strategy]
+    json.success_definition outlook[:success_definition].to_s
+    json.success_target number.call(plan.success_target)
+    json.retirement_year outlook[:retirement_year]
+    json.retirement_age ok ? outlook[:retirement_age] : nil
+    json.retired_years ok ? outlook[:retired_years] : nil
+    json.confident_year outlook[:confident_year]
+    json.median_year outlook[:median_year]
+    json.paths ok ? outlook[:paths] : nil
+    json.success_rate ok ? number.call(outlook[:success_rate]) : nil
+    json.success_percent ok ? (outlook[:success_rate] * 100).floor : nil
+    json.first_year ok ? outlook[:first_year] : nil
+    json.ages ok ? outlook[:ages] : []
+    json.percentiles(ok ? outlook[:percentiles].to_h { |p, values| [ "p#{p}", values ] } : {})
+    json.ending_balance(ok ? outlook[:ending_balance].to_h { |p, value| [ "p#{p}", value ] } : nil)
+    json.typical_depletion_age ok ? outlook[:typical_depletion_age] : nil
+    json.average_shortfall ok ? outlook[:average_shortfall] : nil
+    json.cohorts ok ? outlook[:cohorts] : []
+    json.worst_cohort ok ? outlook[:worst_cohort] : nil
+    json.assumptions do
+      json.stock_share number.call(plan.stock_share)
+      json.annual_fee number.call(plan.annual_fee)
+      json.custom_returns plan.custom_returns
+      json.median_real_return assumptions.median_return.round(4)
+      json.mean_real_return assumptions.mean_return.round(4)
+      json.volatility assumptions.volatility.round(4)
+      json.inflation assumptions.inflation.round(4)
+      json.data_first_year outlook[:data_first_year]
+      json.data_last_year outlook[:data_last_year]
+    end
+  end
+else
+  json.outlook nil
+end

@@ -47,7 +47,7 @@ class RetirementPlan::MonteCarloInputsTest < ActiveSupport::TestCase
     RetirementPlan::Solver.expects(:new).never
 
     assert_nil plan.monte_carlo(as_of: AS_OF)
-    assert_nil plan.monte_carlo_result(as_of: AS_OF)
+    assert_nil plan.outlook_result(as_of: AS_OF)
   end
 
   # On the same terms as #simulation. Born 1940 with an end age of 85 the
@@ -58,7 +58,7 @@ class RetirementPlan::MonteCarloInputsTest < ActiveSupport::TestCase
       [ 1940, 2027 ].each do |birth_year|
         @plan.update!(mode: mode, birth_year: birth_year)
         assert_nil @plan.monte_carlo(as_of: AS_OF), "#{mode}, born #{birth_year}"
-        assert_nil @plan.monte_carlo_result(as_of: AS_OF), "#{mode}, born #{birth_year}"
+        assert_nil @plan.outlook_result(as_of: AS_OF), "#{mode}, born #{birth_year}"
       end
     end
 
@@ -82,32 +82,5 @@ class RetirementPlan::MonteCarloInputsTest < ActiveSupport::TestCase
     assert_not_nil mc, "a plan that never lasts still has a run"
     assert_equal 2065, mc.retirement_year
     assert_operator mc.success_rate, :<, @plan.success_target
-  end
-
-  test "the result carries the run's figures as plain values" do
-    mc = @plan.monte_carlo(as_of: AS_OF)
-    result = @plan.monte_carlo_result(as_of: AS_OF)
-
-    assert_equal %i[as_of retirement_year success_rate stress_success_rate confident_year percentiles heatmap expected_annual_return savings_rate].sort,
-                 result.keys.sort
-    assert_equal [ AS_OF, 2040, nil ], result.values_at(:as_of, :retirement_year, :confident_year)
-    assert_equal [ mc.success_rate, mc.stress_success_rate, mc.percentiles, mc.heatmap ],
-                 result.values_at(:success_rate, :stress_success_rate, :percentiles, :heatmap)
-    assert_equal [ mc.expected_annual_return, mc.savings_rate ], result.values_at(:expected_annual_return, :savings_rate)
-  end
-
-  # The confident year is a search over retirement years, each a full run of
-  # every path, and only FIRE mode shows it.
-  test "outside FIRE mode the result has no confident year and the search never runs" do
-    RetirementPlan::MonteCarlo.any_instance.expects(:confident_year).never
-
-    assert_nil @plan.monte_carlo_result(as_of: AS_OF)[:confident_year]
-  end
-
-  test "in FIRE mode the result carries the confident year for the plan's target" do
-    @plan.update!(mode: "fire", success_target: BigDecimal("0.85"))
-    RetirementPlan::MonteCarlo.any_instance.expects(:confident_year).with(BigDecimal("0.85")).returns(2039).once
-
-    assert_equal 2039, @plan.monte_carlo_result(as_of: AS_OF)[:confident_year]
   end
 end

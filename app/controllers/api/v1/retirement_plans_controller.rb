@@ -52,6 +52,7 @@ class Api::V1::RetirementPlansController < Api::V1::BaseController
     @report = RetirementPlan::Report.new(editor.plan, as_of: Date.current)
     extras = params[:include].to_s.split(",").map(&:strip)
     @monte_carlo = @report.monte_carlo(confident_year: extras.include?("confident_year"), heatmap: extras.include?("heatmap"))
+    @outlook = @report.outlook
     render :projection
   end
 

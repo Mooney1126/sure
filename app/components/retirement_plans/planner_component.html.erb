@@ -25,7 +25,7 @@
         <%= t("retirement_plans.planner.outcome.runs_out", age: simulation.depletion_age) %>
       </p>
     <% end %>
-    <p class="text-xs text-subdued"><%= t("retirement_plans.planner.assumptions") %></p>
+    <p class="text-xs text-subdued"><%= t("retirement_plans.planner.assumptions", rate: helpers.number_to_percentage(plan.effective_expected_return * 100, precision: 1)) %></p>
 
     <% if milestones.any? %>
       <div id="retirement-planner-milestones">

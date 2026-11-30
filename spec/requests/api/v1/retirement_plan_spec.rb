@@ -67,7 +67,9 @@ RSpec.describe 'API V1 Retirement Plan', type: :request do
       description 'Sets any of the plan columns and merges client settings key by key (a key set to null is removed). ' \
                   'Creates the plan on the first change, and seeds its streams once from the user\'s spending and loans. ' \
                   '`lock_version` must be the value last read; when the plan has changed since, the response is 409 ' \
-                  'with the current plan. Unknown attributes or settings keys are refused (422). Needs read_write.'
+                  'with the current plan. Unknown attributes or settings keys are refused (422). Needs read_write. ' \
+                  'The client settings method, stocks, rule and floor are also applied to projection_method, ' \
+                  'stock_share, withdrawal_strategy and spending_floor unless the same change sets those columns.'
       security [ { apiKeyAuth: [] } ]
       consumes 'application/json'
       produces 'application/json'
@@ -91,6 +93,12 @@ RSpec.describe 'API V1 Retirement Plan', type: :request do
               mode: { type: :string, enum: RetirementPlan::MODES },
               return_volatility: { type: :number },
               success_target: { type: :number },
+              projection_method: { type: :string, enum: RetirementPlan::PROJECTION_METHODS },
+              stock_share: { type: :number, minimum: 0, maximum: 1 },
+              annual_fee: { type: :number, minimum: 0, maximum: 0.05 },
+              withdrawal_strategy: { type: :string, enum: RetirementPlan::WITHDRAWAL_STRATEGIES },
+              spending_floor: { type: :number, minimum: 0, nullable: true },
+              custom_returns: { type: :boolean },
               client_settings: {
                 type: :object,
                 additionalProperties: false,
@@ -109,6 +117,7 @@ RSpec.describe 'API V1 Retirement Plan', type: :request do
           lock_version: 0,
           retirement_plan: {
             birth_year: 1985, end_age: 95, safe_withdrawal_rate: 0.035, mode: 'fire',
+            projection_method: 'bootstrap', stock_share: 0.7, withdrawal_strategy: 'guardrails', spending_floor: 30_000,
             client_settings: { settings: { stocks: 0.8, rule: 'guardrails', spending_change: { rate: -0.01, from_age: 75 } } }
           }
         }
@@ -146,9 +155,11 @@ RSpec.describe 'API V1 Retirement Plan', type: :request do
       tags 'Retirement Plan'
       description "The planner's own figures for today, computed on request and not stored: FI number and progress, " \
                   'the year-by-year path (traditional: to the retirement date; FIRE: to the solved year), the FIRE ' \
-                  'solution, milestones and a Monte Carlo summary. Path, milestones and Monte Carlo are null or empty ' \
-                  'until the plan has a birth year (and, for a traditional plan, a retirement date); Monte Carlo also ' \
-                  'needs a saved plan.'
+                  'solution, milestones, the chance-of-success projection (`outlook`) and the legacy Monte Carlo ' \
+                  'summary. Path, milestones, outlook and Monte Carlo are null or empty until the plan has a birth ' \
+                  'year (and, for a traditional plan, a retirement date); outlook and Monte Carlo also need a saved ' \
+                  'plan. The outlook is cached per input set; prefer it over monte_carlo, which keeps its old ' \
+                  'meaning (a log-normal on the effective nominal return) for older clients.'
       security [ { apiKeyAuth: [] } ]
       produces 'application/json'
       parameter name: :include, in: :query, required: false, type: :string,

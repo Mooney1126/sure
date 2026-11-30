@@ -148,6 +148,32 @@ class RetirementPlansControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the form offers the projection settings on their defaults" do
+    get edit_retirement_plan_url
+
+    assert_select "select[name='retirement_plan[projection_method]'] option[selected][value='historical']"
+    assert_select "select[name='retirement_plan[withdrawal_strategy]'] option[selected][value='constant']"
+    assert_select "input[name='retirement_plan[stock_share_percent]'][value='60.0']"
+    assert_select "input[name='retirement_plan[annual_fee_percent]'][value='0.1']"
+    assert_select "input[name='retirement_plan[spending_floor]']"
+    assert_select "input[type='checkbox'][name='retirement_plan[custom_returns]']"
+  end
+
+  test "saving the projection settings stores them, a blank floor as none" do
+    patch retirement_plan_url, params: { retirement_plan: {
+      projection_method: "bootstrap", stock_share_percent: "80", annual_fee_percent: "0.2",
+      withdrawal_strategy: "guardrails", spending_floor: "", custom_returns: "0"
+    } }
+    plan = RetirementPlan.find_by!(user: @user)
+
+    assert_equal [ "bootstrap", BigDecimal("0.8"), BigDecimal("0.002"), "guardrails", nil, false ],
+                 [ plan.projection_method, plan.stock_share, plan.annual_fee, plan.withdrawal_strategy, plan.spending_floor, plan.custom_returns ]
+
+    patch retirement_plan_url, params: { retirement_plan: { spending_floor: "30000", withdrawal_strategy: "nope" } }
+    assert_response :unprocessable_entity
+    assert_equal "guardrails", plan.reload.withdrawal_strategy
+  end
+
   test "saving the planner settings stores them in their units and seeds the streams once" do
     account = @user.family.accounts.create!(owner: @user, accountable: Depository.new, name: "Seed checking", currency: "USD", balance: 1)
     create_transaction(account: account, date: Date.current.beginning_of_month - 1.month, amount: 2_000)

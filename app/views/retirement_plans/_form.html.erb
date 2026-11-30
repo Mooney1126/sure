@@ -10,10 +10,6 @@
                      step: "0.01", min: "0.01", max: "100", required: true %>
   <p class="text-xs text-secondary -mt-2"><%= t(".safe_withdrawal_rate_hint") %></p>
 
-  <%= f.number_field :expected_annual_return_percent,
-                     label: t(".expected_annual_return"),
-                     step: "0.01", min: "-99.99", max: "100", required: true %>
-
   <%= f.number_field :savings_rate_percent,
                      label: t(".savings_rate"),
                      step: "0.1", min: "0", max: "100",
@@ -36,11 +32,36 @@
   <%= f.number_field :birth_year, label: t(".birth_year"), step: "1", min: "1900", max: "2100" %>
   <%= f.number_field :end_age, label: t(".end_age"), step: "1", min: "50", max: "120", required: true %>
   <%= f.number_field :inflation_rate_percent, label: t(".inflation_rate"), step: "0.01", min: "-99.99", max: "100", required: true %>
-  <p class="text-xs text-secondary -mt-2"><%= t(".returns_hint") %></p>
+  <p class="text-xs text-secondary -mt-2"><%= t(".inflation_rate_hint") %></p>
 
+  <h3 class="text-sm font-medium text-primary pt-2"><%= t(".projection_heading") %></h3>
+
+  <%= f.select :projection_method, RetirementPlan::PROJECTION_METHODS.map { |method| [ t(".projection_methods.#{method}"), method ] },
+               label: t(".projection_method") %>
+  <p class="text-xs text-secondary -mt-2"><%= t(".projection_method_hint") %></p>
+  <%= f.number_field :stock_share_percent, label: t(".stock_share"), step: "1", min: "0", max: "100", required: true %>
+  <p class="text-xs text-secondary -mt-2"><%= t(".stock_share_hint") %></p>
+  <%= f.number_field :annual_fee_percent, label: t(".annual_fee"), step: "0.01", min: "0", max: "5", required: true %>
+  <p class="text-xs text-secondary -mt-2"><%= t(".annual_fee_hint") %></p>
+
+  <%= f.select :withdrawal_strategy, RetirementPlan::WITHDRAWAL_STRATEGIES.map { |strategy| [ t(".withdrawal_strategies.#{strategy}"), strategy ] },
+               label: t(".withdrawal_strategy") %>
+  <p class="text-xs text-secondary -mt-2"><%= t(".withdrawal_strategy_hint") %></p>
+  <%= f.number_field :spending_floor, label: t(".spending_floor"), step: "1", min: "0",
+                     placeholder: t(".spending_floor_placeholder") %>
+  <p class="text-xs text-secondary -mt-2"><%= t(".spending_floor_hint") %></p>
+  <%= f.number_field :success_target_percent, label: t(".success_target"), step: "1", min: "1", max: "100", required: true %>
+
+  <div class="flex items-center justify-between gap-3">
+    <%= f.label :custom_returns, t(".custom_returns"), class: "text-sm text-primary" %>
+    <%= f.toggle :custom_returns %>
+  </div>
+  <p class="text-xs text-secondary -mt-2"><%= t(".custom_returns_hint") %></p>
+  <%= f.number_field :expected_annual_return_percent,
+                     label: t(".expected_annual_return"),
+                     step: "0.01", min: "-99.99", max: "100", required: true %>
   <%= f.number_field :return_volatility_percent, label: t(".return_volatility"), step: "0.1", min: "0", max: "100", required: true %>
   <p class="text-xs text-secondary -mt-2"><%= t(".return_volatility_hint") %></p>
-  <%= f.number_field :success_target_percent, label: t(".success_target"), step: "1", min: "1", max: "100", required: true %>
 
   <fieldset class="space-y-2">
     <legend class="text-sm font-medium text-primary"><%= t(".funding_accounts") %></legend>

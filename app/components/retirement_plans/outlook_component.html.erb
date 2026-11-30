@@ -1,0 +1,109 @@
+<div id="retirement-plan-outlook" class="space-y-4">
+  <% if result.nil? %>
+    <p class="text-sm text-secondary" data-outlook-unavailable><%= t("retirement_plans.outlook.unavailable") %></p>
+  <% else %>
+    <p class="text-xs text-secondary" data-outlook-method="<%= result[:method] %>" data-outlook-strategy="<%= result[:withdrawal_strategy] %>"><%= settings_line %></p>
+    <% if fell_back? %>
+      <p class="text-xs text-subdued" data-outlook-fell-back><%= t("retirement_plans.outlook.fell_back") %></p>
+    <% end %>
+
+    <% if no_spending? %>
+      <%= tag.div data: { outlook_no_spending: true } do %>
+        <%= render DS::Alert.new(variant: :info, message: t("retirement_plans.outlook.no_spending")) %>
+      <% end %>
+    <% else %>
+      <div class="grid grid-cols-1 @xl:grid-cols-3 gap-3">
+        <% if fire? %>
+          <% if result[:confident_year] %>
+            <%= render DS::Stat.new(
+              label: t("retirement_plans.outlook.confident_year", target: percent(plan.success_target)),
+              value: result[:confident_year].to_s, size: :xl,
+              value_opts: { data: { confident_year: result[:confident_year] } },
+              hint: t("retirement_plans.outlook.at_age", age: result[:confident_year] - plan.birth_year)
+            ) %>
+          <% else %>
+            <%= render DS::Stat.new(label: t("retirement_plans.outlook.confident_year", target: percent(plan.success_target))) do |stat| %>
+              <% stat.with_value do %>
+                <p class="text-sm text-warning" data-confident-year="none"><%= t("retirement_plans.outlook.no_confident_year", end_age: plan.end_age) %></p>
+              <% end %>
+            <% end %>
+          <% end %>
+          <% if result[:median_year] %>
+            <%= render DS::Stat.new(
+              label: t("retirement_plans.outlook.median_year"), value: result[:median_year].to_s,
+              value_opts: { data: { median_year: result[:median_year] } },
+              hint: t("retirement_plans.outlook.median_year_hint", age: result[:median_year] - plan.birth_year)
+            ) %>
+          <% end %>
+        <% end %>
+
+        <%= render DS::Stat.new(
+          label: t("retirement_plans.outlook.success_rate", year: result[:retirement_year]),
+          value: t("retirement_plans.outlook.percent", value: success_percent),
+          tone: target_met? ? :success : :warning,
+          value_opts: { data: { success_rate: result[:success_rate], success_percent: success_percent } },
+          hint: "#{definition} #{basis}"
+        ) %>
+
+        <% unless fire? %>
+          <%= render DS::Stat.new(
+            label: t("retirement_plans.outlook.ending_balance", age: plan.end_age),
+            value: money(result[:ending_balance][50]), value_class: "privacy-sensitive", hint_class: "privacy-sensitive",
+            value_opts: { data: { ending_median: result[:ending_balance][50] } },
+            hint: t("retirement_plans.outlook.ending_balance_hint", p10: money(result[:ending_balance][10]))
+          ) %>
+        <% end %>
+      </div>
+
+      <p class="text-sm text-secondary" data-retired-years="<%= result[:retired_years] %>"><%= retired_years_line %></p>
+      <% if failure_line %>
+        <p class="text-sm text-warning privacy-sensitive" data-outlook-failure><%= failure_line %></p>
+      <% end %>
+      <% if fire? %>
+        <p class="text-sm text-secondary privacy-sensitive" data-ending-median="<%= result[:ending_balance][50] %>">
+          <%= t("retirement_plans.outlook.ending_balance_line", age: plan.end_age,
+                p50: money(result[:ending_balance][50]), p10: money(result[:ending_balance][10])) %>
+        </p>
+      <% end %>
+
+      <div>
+        <p class="text-xs text-secondary mb-2"><%= t("retirement_plans.outlook.chart") %></p>
+        <div id="retirement-plan-fan-chart" class="w-full h-64 privacy-sensitive" data-outlook-chart
+             data-controller="retirement-fan-chart"
+             data-retirement-fan-chart-data-value="<%= chart_data.to_json %>"
+             data-retirement-fan-chart-age-template-value="<%= t("retirement_plans.outlook.age_template") %>"
+             data-retirement-fan-chart-p10-label-value="<%= t("retirement_plans.outlook.columns.p10") %>"
+             data-retirement-fan-chart-p50-label-value="<%= t("retirement_plans.outlook.columns.p50") %>"
+             data-retirement-fan-chart-p90-label-value="<%= t("retirement_plans.outlook.columns.p90") %>"></div>
+      </div>
+
+      <%= render DS::Disclosure.new(title: t("retirement_plans.outlook.table_toggle")) do %>
+        <%= render DS::Table.new(rows: table_rows, id: "retirement-plan-percentiles", label: t("retirement_plans.outlook.chart"),
+                                 row_opts: ->(row) { { data: { age: row[:age] } } }) do |table| %>
+          <% table.with_column(t("retirement_plans.outlook.columns.age"), row_header: true) { |row| row[:age].to_s } %>
+          <% table.with_column(t("retirement_plans.outlook.columns.p10"), numeric: true, class: "privacy-sensitive text-secondary") { |row| money(row[:p10]) } %>
+          <% table.with_column(t("retirement_plans.outlook.columns.p50"), numeric: true, class: "privacy-sensitive") { |row| money(row[:p50]) } %>
+          <% table.with_column(t("retirement_plans.outlook.columns.p90"), numeric: true, class: "privacy-sensitive text-secondary") { |row| money(row[:p90]) } %>
+        <% end %>
+      <% end %>
+
+      <% if result[:cohorts].any? || result[:worst_cohort] %>
+        <div id="retirement-plan-cohorts">
+          <p class="text-xs text-secondary mb-2"><%= t("retirement_plans.outlook.cohorts_title") %></p>
+          <ul class="text-sm space-y-1 privacy-sensitive">
+            <% result[:cohorts].each do |cohort| %>
+              <li class="text-primary" data-cohort="<%= cohort[:start_year] %>"><%= cohort_line(cohort) %></li>
+            <% end %>
+            <% if result[:worst_cohort] %>
+              <li class="text-primary" data-worst-cohort="<%= result[:worst_cohort][:start_year] %>">
+                <%= t("retirement_plans.outlook.worst_cohort", line: cohort_line(result[:worst_cohort])) %>
+              </li>
+            <% end %>
+          </ul>
+        </div>
+      <% end %>
+    <% end %>
+
+    <p class="text-xs text-subdued" data-outlook-assumptions><%= assumptions_line %></p>
+  <% end %>
+</div>

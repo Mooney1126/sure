@@ -2195,8 +2195,10 @@ RSpec.configure do |config|
         settings: {
           type: :object,
           additionalProperties: false,
-          description: 'Client planner settings the server stores and validates but does not compute with. ' \
-                       'Unknown keys are refused (422).',
+          description: 'Client planner settings the server stores and validates but does not compute with, ' \
+                       'except method, stocks, rule and floor: a change to one is also applied to the plan\'s ' \
+                       'projection_method (monte_carlo becomes parametric), stock_share, withdrawal_strategy and ' \
+                       'spending_floor. Unknown keys are refused (422).',
           properties: {
             stocks: { type: :number, minimum: 0, maximum: 1 },
             rule: { type: :string, enum: RetirementPlan::ClientSetting::RULES },
@@ -2245,7 +2247,23 @@ RSpec.configure do |config|
         inflation_rate: rate.call('Greater than -1, at most 1'),
         mode: { type: :string, enum: RetirementPlan::MODES },
         return_volatility: rate.call('Monte Carlo yearly volatility, 0 to 1'),
-        success_target: rate.call('Share of Monte Carlo paths that must last, greater than 0, at most 1'),
+        success_target: rate.call('Share of paths that must succeed for the FIRE confident year, greater than 0, at most 1'),
+        projection_method: { type: :string, enum: RetirementPlan::PROJECTION_METHODS,
+                             description: 'historical: every rolling window of US market history 1871-; bootstrap: ' \
+                                          '5,000 paths of historical years in 5-year blocks; parametric: 5,000 log-normal paths' },
+        stock_share: rate.call('Share of the portfolio in stocks (the rest in 10-year Treasuries), 0 to 1; default 0.6'),
+        annual_fee: rate.call('Yearly fees taken from the balance, 0 to 0.05; default 0.001'),
+        withdrawal_strategy: { type: :string, enum: RetirementPlan::WITHDRAWAL_STRATEGIES,
+                               description: 'constant: planned spending every year (success: never runs out); guardrails ' \
+                                            '(Guyton-Klinger), percent (safe_withdrawal_rate of the portfolio) and vpw ' \
+                                            '(Bogleheads) flex spending (success: spending never below the floor)' },
+        spending_floor: { type: :number, nullable: true,
+                          description: "Least yearly spending in today's money, counting income; null means 75% of planned spending" },
+        custom_returns: { type: :boolean,
+                          description: 'true: the planner and parametric method use expected_annual_return and return_volatility; ' \
+                                       'false: returns come from the stock share and market history' },
+        effective_expected_return: rate.call('The compound yearly return before inflation the year-by-year planner grows at'),
+        effective_return_volatility: rate.call('The volatility the legacy Monte Carlo uses'),
         streams_seeded_on: { type: :string, format: :date, nullable: true },
         streams: { type: :array, items: { '$ref' => '#/components/schemas/RetirementPlanStream' } },
         funding_account_ids: { type: :array, items: { type: :string, format: :uuid },
@@ -2336,6 +2354,63 @@ RSpec.configure do |config|
             confident_year: { type: :integer, nullable: true, description: 'Only with include=confident_year' },
             heatmap: { type: :array, nullable: true, items: { type: :array, items: { type: :object } },
                        description: 'Only with include=heatmap: 5x5 success rates over return and savings-rate steps' }
+          }
+        },
+        outlook: { '$ref' => '#/components/schemas/RetirementPlanOutlook', nullable: true }
+      }
+    },
+    RetirementPlanCohort: {
+      type: :object,
+      properties: {
+        start_year: { type: :integer, description: 'The calendar year retirement starts in, on history' },
+        complete: { type: :boolean, description: 'false when the history ends before the plan does' },
+        depletion_age: { type: :integer, nullable: true, description: 'Age the plan first runs short (below the floor for a flexible strategy)' },
+        end_balance: { type: :number, description: "Balance at through_age, in today's money" },
+        through_year: { type: :integer, description: 'Last history year used' },
+        through_age: { type: :integer }
+      }
+    },
+    RetirementPlanOutlook: {
+      type: :object,
+      required: %w[status method withdrawal_strategy success_definition],
+      description: "The chance-of-success projection. Money is in today's money (real). The plan's years end the year " \
+                   'before the owner reaches end_age, so retired_years is end_age less retirement_age.',
+      properties: {
+        status: { type: :string, enum: %w[ok no_retirement_spending],
+                  description: 'no_retirement_spending: no expense is planned once retired, so no success rate is given' },
+        method: { type: :string, enum: RetirementPlan::PROJECTION_METHODS, description: 'The method used' },
+        requested_method: { type: :string, enum: RetirementPlan::PROJECTION_METHODS,
+                            description: 'The plan\'s method; historical falls back to bootstrap for a plan longer than the history' },
+        withdrawal_strategy: { type: :string, enum: RetirementPlan::WITHDRAWAL_STRATEGIES },
+        success_definition: { type: :string, enum: %w[never_runs_out spending_floor] },
+        success_target: { type: :number },
+        retirement_year: { type: :integer },
+        retirement_age: { type: :integer, nullable: true },
+        retired_years: { type: :integer, nullable: true },
+        confident_year: { type: :integer, nullable: true, description: 'FIRE: earliest year whose success rate reaches success_target' },
+        median_year: { type: :integer, nullable: true, description: 'FIRE: earliest year with at least a 50% success rate' },
+        paths: { type: :integer, nullable: true, description: 'Historical windows or simulated paths' },
+        success_rate: { type: :number, nullable: true },
+        success_percent: { type: :integer, nullable: true, description: 'success_rate as a whole percent, rounded down' },
+        first_year: { type: :integer, nullable: true },
+        ages: { type: :array, items: { type: :integer }, description: 'Age at the end of each year from first_year' },
+        percentiles: { type: :object, additionalProperties: { type: :array, items: { type: :number } },
+                       description: 'p10, p50, p90: balance at the end of each year, aligned with ages' },
+        ending_balance: { type: :object, nullable: true, additionalProperties: { type: :number }, description: 'p10 and p50' },
+        typical_depletion_age: { type: :integer, nullable: true, description: 'Median age failing paths first run short' },
+        average_shortfall: { type: :number, nullable: true, description: 'Average unpaid spending over the plan, among failing paths' },
+        cohorts: { type: :array, items: { '$ref' => '#/components/schemas/RetirementPlanCohort' },
+                   description: 'Retirement starting in 1929, 1966 and 2000' },
+        worst_cohort: { '$ref' => '#/components/schemas/RetirementPlanCohort', nullable: true },
+        assumptions: {
+          type: :object,
+          properties: {
+            stock_share: { type: :number }, annual_fee: { type: :number }, custom_returns: { type: :boolean },
+            median_real_return: { type: :number, description: "Compound real return of the mix after fees" },
+            mean_real_return: { type: :number, description: 'Average real return of the mix after fees' },
+            volatility: { type: :number, description: 'Standard deviation of yearly log real returns' },
+            inflation: { type: :number, description: 'Compound CPI inflation over the history' },
+            data_first_year: { type: :integer }, data_last_year: { type: :integer }
           }
         }
       }

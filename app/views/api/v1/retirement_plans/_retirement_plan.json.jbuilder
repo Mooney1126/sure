@@ -21,6 +21,18 @@ json.return_volatility rate.call(plan.return_volatility)
 json.success_target rate.call(plan.success_target)
 json.streams_seeded_on plan.streams_seeded_on&.iso8601
 
+# The chance-of-success projection's settings.
+json.projection_method plan.projection_method
+json.stock_share rate.call(plan.stock_share)
+json.annual_fee rate.call(plan.annual_fee)
+json.withdrawal_strategy plan.withdrawal_strategy
+json.spending_floor plan.spending_floor&.to_f
+json.custom_returns plan.custom_returns
+# What the year-by-year planner grows at: expected_annual_return and
+# return_volatility when custom_returns, otherwise derived from the mix.
+json.effective_expected_return rate.call(plan.effective_expected_return)
+json.effective_return_volatility rate.call(plan.effective_return_volatility)
+
 json.streams plan.persisted? ? plan.streams.order(:created_at, :id) : [], partial: "api/v1/retirement_plans/stream", as: :stream
 json.funding_account_ids plan.persisted? ? plan.funding_links.order(:created_at, :account_id).pluck(:account_id) : []
 

@@ -16,6 +16,7 @@ class Api::V1::CapabilitiesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal Api::V1::CapabilitiesController::FEATURES, response.parsed_body["features"]
     assert_includes response.parsed_body["features"], "budget_write"
+    assert_includes response.parsed_body["features"], "retirement_projection_methods"
   end
 
   test "requires authentication" do

@@ -26,7 +26,19 @@ class RetirementPlan::Editor
   PLAN_ATTRIBUTES = %w[
     safe_withdrawal_rate expected_annual_return savings_rate retirement_date
     birth_year end_age inflation_rate mode return_volatility success_target
+    projection_method stock_share annual_fee withdrawal_strategy spending_floor custom_returns
   ].freeze
+
+  # Client settings an older client keeps for what are now plan columns. A
+  # change to one of them is applied to its column too, unless the same
+  # change sets the column itself, so the server computes with what such a
+  # client chose. The setting itself is still stored as sent.
+  LEGACY_SETTINGS = {
+    "method" => [ "projection_method", ->(value) { value == "monte_carlo" ? "parametric" : value } ],
+    "stocks" => [ "stock_share", ->(value) { value } ],
+    "rule" => [ "withdrawal_strategy", ->(value) { value } ],
+    "floor" => [ "spending_floor", ->(value) { value } ]
+  }.freeze
 
   attr_reader :user
 
@@ -64,7 +76,7 @@ class RetirementPlan::Editor
       setting ||= RetirementPlan::ClientSetting.new(retirement_plan: current)
       raise StaleLockVersion if lock_version != setting.lock_version
 
-      current.assign_attributes(attributes)
+      current.assign_attributes(legacy_attributes(settings_changes, attributes).merge(attributes))
       setting.schema_version = schema_version unless schema_version.nil?
       setting.merge_settings(settings_changes)
       setting.lock_version += 1
@@ -119,6 +131,15 @@ class RetirementPlan::Editor
     def locked_plan
       existing = RetirementPlan.lock.find_by(user: user)
       existing || RetirementPlan.new(user: user)
+    end
+
+    def legacy_attributes(settings_changes, attributes)
+      settings_changes.each_with_object({}) do |(key, value), legacy|
+        column, convert = LEGACY_SETTINGS[key.to_s]
+        next if column.nil? || value.nil? || attributes.keys.map(&:to_s).include?(column)
+
+        legacy[column] = convert.call(value)
+      end
     end
 
     def validate!(plan, setting)

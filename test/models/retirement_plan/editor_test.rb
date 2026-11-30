@@ -58,6 +58,40 @@ class RetirementPlan::EditorTest < ActiveSupport::TestCase
     assert_equal [ good.id ], RetirementPlan.find_by!(user: @user).funding_links.pluck(:account_id)
   end
 
+  test "the projection settings are plan columns a client may set" do
+    plan = editor.update!(lock_version: 0, attributes: { "projection_method" => "bootstrap", "stock_share" => 0.8, "annual_fee" => 0.002,
+                                                         "withdrawal_strategy" => "guardrails", "spending_floor" => 30_000 })
+
+    assert_equal [ "bootstrap", BigDecimal("0.8"), BigDecimal("0.002"), "guardrails", BigDecimal("30000") ],
+                 [ plan.projection_method, plan.stock_share, plan.annual_fee, plan.withdrawal_strategy, plan.spending_floor ]
+  end
+
+  test "an older client's method, stocks, rule and floor settings are applied to the columns and still stored" do
+    settings = { "method" => "monte_carlo", "stocks" => 0.9, "rule" => "vpw", "floor" => 25_000 }
+    plan = editor.update!(lock_version: 0, settings_changes: settings)
+
+    assert_equal [ "parametric", BigDecimal("0.9"), "vpw", BigDecimal("25000") ],
+                 [ plan.projection_method, plan.stock_share, plan.withdrawal_strategy, plan.spending_floor ]
+    assert_equal settings, editor.client_setting.settings
+  end
+
+  test "a column set in the same change wins over the older setting, and removing a setting leaves the column" do
+    plan = editor.update!(lock_version: 0, attributes: { "withdrawal_strategy" => "percent" }, settings_changes: { "rule" => "vpw" })
+    assert_equal "percent", plan.withdrawal_strategy
+
+    plan = RetirementPlan::Editor.new(@user).update!(lock_version: 1, settings_changes: { "rule" => nil })
+    assert_equal "percent", plan.withdrawal_strategy
+  end
+
+  test "an invalid projection setting is refused" do
+    error = assert_raises(RetirementPlan::Editor::Invalid) do
+      editor.update!(lock_version: 0, attributes: { "projection_method" => "tarot", "stock_share" => 1.5, "annual_fee" => 0.2,
+                                                    "withdrawal_strategy" => "yolo", "spending_floor" => -1 })
+    end
+
+    assert_equal 5, error.messages.size
+  end
+
   private
 
     def editor

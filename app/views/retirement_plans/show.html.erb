@@ -24,11 +24,11 @@
     ) %>
   <% end %>
 
-  <% if @monte_carlo_available %>
+  <% if @outlook_available %>
     <%= render DS::Card.new do %>
-      <h2 class="text-sm font-medium text-primary mb-3"><%= t(".monte_carlo") %></h2>
-      <%= turbo_frame_tag "retirement-plan-monte-carlo-frame", src: monte_carlo_retirement_plan_path(as_of: @as_of.iso8601), loading: :lazy do %>
-        <p class="text-sm text-secondary"><%= t(".monte_carlo_loading", paths: number_with_delimiter(RetirementPlan::MONTE_CARLO_PATHS)) %></p>
+      <h2 class="text-sm font-medium text-primary mb-3"><%= t(".outlook") %></h2>
+      <%= turbo_frame_tag "retirement-plan-outlook-frame", src: outlook_retirement_plan_path(as_of: @as_of.iso8601), loading: :lazy do %>
+        <p class="text-sm text-secondary"><%= t(".outlook_loading") %></p>
       <% end %>
     <% end %>
   <% end %>

@@ -11,6 +11,7 @@ class Api::V1::CapabilitiesController < Api::V1::BaseController
     budget_write
     retirement_plan
     retirement_plan_projection
+    retirement_projection_methods
   ].freeze
 
   before_action :ensure_read_scope

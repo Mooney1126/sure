@@ -128,4 +128,51 @@ class RetirementPlan::PlannerSettingsTest < ActiveSupport::TestCase
   test "the database refuses a target of zero that bypasses the model" do
     assert_raises(ActiveRecord::StatementInvalid) { @plan.update_columns(success_target: 0) }
   end
+
+  test "a new plan tests against market history at 60/40 with a 0.1% fee and constant spending" do
+    plan = RetirementPlan.new(user: @user)
+
+    assert_equal [ "historical", BigDecimal("0.6"), BigDecimal("0.001"), "constant", nil, false ],
+                 [ plan.projection_method, plan.stock_share, plan.annual_fee, plan.withdrawal_strategy, plan.spending_floor, plan.custom_returns ]
+  end
+
+  test "stocks and fees are set and shown in percent" do
+    @plan.update!(stock_share_percent: "75", annual_fee_percent: "0.25")
+
+    assert_equal [ BigDecimal("0.75"), BigDecimal("0.0025") ], [ @plan.stock_share, @plan.annual_fee ]
+    assert_equal [ BigDecimal("75"), BigDecimal("0.25") ], [ @plan.stock_share_percent, @plan.annual_fee_percent ]
+  end
+
+  test "the projection settings are checked as the database checks them" do
+    @plan.assign_attributes(projection_method: "tarot", withdrawal_strategy: "yolo", stock_share: 1.01, annual_fee: 0.051, spending_floor: -1)
+
+    assert_not @plan.valid?
+    assert_equal %i[annual_fee projection_method spending_floor stock_share withdrawal_strategy], @plan.errors.attribute_names.sort
+  end
+
+  # Without custom returns the planner grows at the mix's historical compound
+  # real return, carried over the plan's inflation.
+  test "returns come from the mix unless the plan keeps its own" do
+    stats = RetirementPlan::MarketHistory.default.stats(stock_share: 0.6, fee: 0.001)
+
+    assert_equal ((1 + stats.median_return.to_d) * BigDecimal("1.03") - 1).round(4), @plan.effective_expected_return
+    assert_equal stats.volatility.to_d.round(4), @plan.effective_return_volatility
+    assert_in_delta stats.median_return, @plan.parametric_return, 1e-12
+
+    @plan.update!(custom_returns: true, expected_annual_return: BigDecimal("0.07"), return_volatility: BigDecimal("0.15"))
+    assert_equal [ BigDecimal("0.07"), BigDecimal("0.15") ], [ @plan.effective_expected_return, @plan.effective_return_volatility ]
+    assert_in_delta 1.07 / 1.03 - 1, @plan.parametric_return, 1e-9
+    assert_in_delta 0.15, @plan.parametric_volatility, 1e-12
+  end
+
+  test "changing the expected return or volatility turns custom returns on, unless the same change says otherwise" do
+    @plan.update!(expected_annual_return_percent: "6")
+    assert @plan.custom_returns
+
+    @plan.update!(custom_returns: false, return_volatility_percent: "14")
+    assert_not @plan.custom_returns
+
+    @plan.update!(safe_withdrawal_rate_percent: "3.5")
+    assert_not @plan.custom_returns, "another setting leaves it alone"
+  end
 end

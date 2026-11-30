@@ -5133,8 +5133,11 @@ components:
         settings:
           type: object
           additionalProperties: false
-          description: Client planner settings the server stores and validates but
-            does not compute with. Unknown keys are refused (422).
+          description: 'Client planner settings the server stores and validates but
+            does not compute with, except method, stocks, rule and floor: a change
+            to one is also applied to the plan''s projection_method (monte_carlo becomes
+            parametric), stock_share, withdrawal_strategy and spending_floor. Unknown
+            keys are refused (422).'
           properties:
             stocks:
               type: number
@@ -5285,8 +5288,52 @@ components:
           description: Monte Carlo yearly volatility, 0 to 1
         success_target:
           type: number
-          description: Share of Monte Carlo paths that must last, greater than 0,
-            at most 1
+          description: Share of paths that must succeed for the FIRE confident year,
+            greater than 0, at most 1
+        projection_method:
+          type: string
+          enum:
+          - historical
+          - bootstrap
+          - parametric
+          description: 'historical: every rolling window of US market history 1871-;
+            bootstrap: 5,000 paths of historical years in 5-year blocks; parametric:
+            5,000 log-normal paths'
+        stock_share:
+          type: number
+          description: Share of the portfolio in stocks (the rest in 10-year Treasuries),
+            0 to 1; default 0.6
+        annual_fee:
+          type: number
+          description: Yearly fees taken from the balance, 0 to 0.05; default 0.001
+        withdrawal_strategy:
+          type: string
+          enum:
+          - constant
+          - guardrails
+          - percent
+          - vpw
+          description: 'constant: planned spending every year (success: never runs
+            out); guardrails (Guyton-Klinger), percent (safe_withdrawal_rate of the
+            portfolio) and vpw (Bogleheads) flex spending (success: spending never
+            below the floor)'
+        spending_floor:
+          type: number
+          nullable: true
+          description: Least yearly spending in today's money, counting income; null
+            means 75% of planned spending
+        custom_returns:
+          type: boolean
+          description: 'true: the planner and parametric method use expected_annual_return
+            and return_volatility; false: returns come from the stock share and market
+            history'
+        effective_expected_return:
+          type: number
+          description: The compound yearly return before inflation the year-by-year
+            planner grows at
+        effective_return_volatility:
+          type: number
+          description: The volatility the legacy Monte Carlo uses
         streams_seeded_on:
           type: string
           format: date
@@ -5484,6 +5531,168 @@ components:
                   type: object
               description: 'Only with include=heatmap: 5x5 success rates over return
                 and savings-rate steps'
+        outlook:
+          "$ref": "#/components/schemas/RetirementPlanOutlook"
+          nullable: true
+    RetirementPlanCohort:
+      type: object
+      properties:
+        start_year:
+          type: integer
+          description: The calendar year retirement starts in, on history
+        complete:
+          type: boolean
+          description: false when the history ends before the plan does
+        depletion_age:
+          type: integer
+          nullable: true
+          description: Age the plan first runs short (below the floor for a flexible
+            strategy)
+        end_balance:
+          type: number
+          description: Balance at through_age, in today's money
+        through_year:
+          type: integer
+          description: Last history year used
+        through_age:
+          type: integer
+    RetirementPlanOutlook:
+      type: object
+      required:
+      - status
+      - method
+      - withdrawal_strategy
+      - success_definition
+      description: The chance-of-success projection. Money is in today's money (real).
+        The plan's years end the year before the owner reaches end_age, so retired_years
+        is end_age less retirement_age.
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - no_retirement_spending
+          description: 'no_retirement_spending: no expense is planned once retired,
+            so no success rate is given'
+        method:
+          type: string
+          enum:
+          - historical
+          - bootstrap
+          - parametric
+          description: The method used
+        requested_method:
+          type: string
+          enum:
+          - historical
+          - bootstrap
+          - parametric
+          description: The plan's method; historical falls back to bootstrap for a
+            plan longer than the history
+        withdrawal_strategy:
+          type: string
+          enum:
+          - constant
+          - guardrails
+          - percent
+          - vpw
+        success_definition:
+          type: string
+          enum:
+          - never_runs_out
+          - spending_floor
+        success_target:
+          type: number
+        retirement_year:
+          type: integer
+        retirement_age:
+          type: integer
+          nullable: true
+        retired_years:
+          type: integer
+          nullable: true
+        confident_year:
+          type: integer
+          nullable: true
+          description: 'FIRE: earliest year whose success rate reaches success_target'
+        median_year:
+          type: integer
+          nullable: true
+          description: 'FIRE: earliest year with at least a 50% success rate'
+        paths:
+          type: integer
+          nullable: true
+          description: Historical windows or simulated paths
+        success_rate:
+          type: number
+          nullable: true
+        success_percent:
+          type: integer
+          nullable: true
+          description: success_rate as a whole percent, rounded down
+        first_year:
+          type: integer
+          nullable: true
+        ages:
+          type: array
+          items:
+            type: integer
+          description: Age at the end of each year from first_year
+        percentiles:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+          description: 'p10, p50, p90: balance at the end of each year, aligned with
+            ages'
+        ending_balance:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: number
+          description: p10 and p50
+        typical_depletion_age:
+          type: integer
+          nullable: true
+          description: Median age failing paths first run short
+        average_shortfall:
+          type: number
+          nullable: true
+          description: Average unpaid spending over the plan, among failing paths
+        cohorts:
+          type: array
+          items:
+            "$ref": "#/components/schemas/RetirementPlanCohort"
+          description: Retirement starting in 1929, 1966 and 2000
+        worst_cohort:
+          "$ref": "#/components/schemas/RetirementPlanCohort"
+          nullable: true
+        assumptions:
+          type: object
+          properties:
+            stock_share:
+              type: number
+            annual_fee:
+              type: number
+            custom_returns:
+              type: boolean
+            median_real_return:
+              type: number
+              description: Compound real return of the mix after fees
+            mean_real_return:
+              type: number
+              description: Average real return of the mix after fees
+            volatility:
+              type: number
+              description: Standard deviation of yearly log real returns
+            inflation:
+              type: number
+              description: Compound CPI inflation over the history
+            data_first_year:
+              type: integer
+            data_last_year:
+              type: integer
 paths:
   "/api/v1/account_statements":
     get:
@@ -6843,6 +7052,7 @@ paths:
                       - budget_write
                       - retirement_plan
                       - retirement_plan_projection
+                      - retirement_projection_methods
         '401':
           description: missing or invalid credentials
   "/api/v1/cash_flow":
@@ -10130,7 +10340,9 @@ paths:
         and seeds its streams once from the user's spending and loans. `lock_version`
         must be the value last read; when the plan has changed since, the response
         is 409 with the current plan. Unknown attributes or settings keys are refused
-        (422). Needs read_write.
+        (422). Needs read_write. The client settings method, stocks, rule and floor
+        are also applied to projection_method, stock_share, withdrawal_strategy and
+        spending_floor unless the same change sets those columns.
       security:
       - apiKeyAuth: []
       parameters: []
@@ -10203,6 +10415,33 @@ paths:
                       type: number
                     success_target:
                       type: number
+                    projection_method:
+                      type: string
+                      enum:
+                      - historical
+                      - bootstrap
+                      - parametric
+                    stock_share:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    annual_fee:
+                      type: number
+                      minimum: 0
+                      maximum: 0.05
+                    withdrawal_strategy:
+                      type: string
+                      enum:
+                      - constant
+                      - guardrails
+                      - percent
+                      - vpw
+                    spending_floor:
+                      type: number
+                      minimum: 0
+                      nullable: true
+                    custom_returns:
+                      type: boolean
                     client_settings:
                       type: object
                       additionalProperties: false
@@ -10221,10 +10460,13 @@ paths:
       - Retirement Plan
       description: 'The planner''s own figures for today, computed on request and
         not stored: FI number and progress, the year-by-year path (traditional: to
-        the retirement date; FIRE: to the solved year), the FIRE solution, milestones
-        and a Monte Carlo summary. Path, milestones and Monte Carlo are null or empty
-        until the plan has a birth year (and, for a traditional plan, a retirement
-        date); Monte Carlo also needs a saved plan.'
+        the retirement date; FIRE: to the solved year), the FIRE solution, milestones,
+        the chance-of-success projection (`outlook`) and the legacy Monte Carlo summary.
+        Path, milestones, outlook and Monte Carlo are null or empty until the plan
+        has a birth year (and, for a traditional plan, a retirement date); outlook
+        and Monte Carlo also need a saved plan. The outlook is cached per input set;
+        prefer it over monte_carlo, which keeps its old meaning (a log-normal on the
+        effective nominal return) for older clients.'
       security:
       - apiKeyAuth: []
       parameters:
