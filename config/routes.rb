@@ -850,6 +850,7 @@ Rails.application.routes.draw do
       resources :accounts, only: [ :index, :show ]
       resources :account_statements, only: [ :index, :show, :create ]
       resources :balances, only: [ :index, :show ]
+      resource :capabilities, only: :show
       resources :budgets, only: [ :index, :show, :update ]
       resources :budget_categories, only: [ :index, :show, :update ]
       resources :categories, only: [ :index, :show, :create ]

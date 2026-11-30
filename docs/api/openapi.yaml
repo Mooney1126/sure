@@ -6384,6 +6384,37 @@ paths:
                       minimum: 0
                       description: Expected income for the period
         required: true
+  "/api/v1/capabilities":
+    get:
+      summary: List the API features this server has
+      tags:
+      - Capabilities
+      description: Feature flags for API behaviour beyond what the version implies,
+        so a client can send a change only when the server takes it. A server without
+        this endpoint (404) has none of them.
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: features listed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - features
+                properties:
+                  features:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                      - transaction_activity_label_write
+                      - transaction_category_clear
+                      - transfer_match
+                      - budget_write
+        '401':
+          description: missing or invalid credentials
   "/api/v1/cash_flow":
     get:
       summary: Show cash flow and optional Sankey graph
