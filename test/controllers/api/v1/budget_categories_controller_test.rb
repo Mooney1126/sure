@@ -270,4 +270,88 @@ class Api::V1::BudgetCategoriesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal 500, later.budget_categories.find_by!(category: @category).reload[:rolled_over_amount]
   end
+
+  test "update sets a category's allocation" do
+    patch api_v1_budget_category_url(@budget_category),
+          params: { budget_category: { budgeted_spending: 650 } },
+          headers: api_headers(write_key), as: :json
+
+    assert_response :success
+    assert_equal @budget_category.id, JSON.parse(response.body)["id"]
+    assert_equal 650, @budget_category.reload.budgeted_spending
+  end
+
+  test "update of a subcategory moves its parent's allocation, as the web does" do
+    child = @budget.budget_categories.create!(category: categories(:subcategory), budgeted_spending: 0, currency: "USD")
+
+    patch api_v1_budget_category_url(child), params: { budget_category: { budgeted_spending: 100 } },
+          headers: api_headers(write_key), as: :json
+
+    assert_response :success
+    assert_equal 100, child.reload.budgeted_spending
+    # The parent keeps its own 500 reserve on top of the child's 100.
+    assert_equal 600, @budget_category.reload.budgeted_spending
+  end
+
+  test "update turns rollover on and recomputes the chain" do
+    patch api_v1_budget_category_url(@budget_category), params: { budget_category: { rollover_enabled: true } },
+          headers: api_headers(write_key), as: :json
+
+    assert_response :success
+    assert @budget_category.reload.rollover_enabled
+    assert_equal 500, @budget_category.budgeted_spending
+  end
+
+  test "update refuses a bad amount or rollover value and missing fields" do
+    [ { budgeted_spending: -5 }, { budgeted_spending: "abc" }, { rollover_enabled: "maybe" }, {} ].each do |fields|
+      patch api_v1_budget_category_url(@budget_category), params: { budget_category: fields },
+            headers: api_headers(write_key), as: :json
+      assert_response :unprocessable_entity, "expected 422 for #{fields.inspect}"
+    end
+    assert_equal 500, @budget_category.reload.budgeted_spending
+    assert_not @budget_category.rollover_enabled
+  end
+
+  test "update needs the read_write scope and authentication" do
+    patch api_v1_budget_category_url(@budget_category), params: { budget_category: { budgeted_spending: 1 } },
+          headers: api_headers(@api_key), as: :json
+    assert_response :forbidden
+
+    patch api_v1_budget_category_url(@budget_category), params: { budget_category: { budgeted_spending: 1 } }, as: :json
+    assert_response :unauthorized
+    assert_equal 500, @budget_category.reload.budgeted_spending
+  end
+
+  test "update returns not found for another family's or a malformed budget category" do
+    patch api_v1_budget_category_url(@other_budget_category), params: { budget_category: { budgeted_spending: 1 } },
+          headers: api_headers(write_key), as: :json
+    assert_response :not_found
+    assert_equal 100, @other_budget_category.reload.budgeted_spending
+
+    patch api_v1_budget_category_url("not-a-uuid"), params: { budget_category: { budgeted_spending: 1 } },
+          headers: api_headers(write_key), as: :json
+    assert_response :not_found
+  end
+
+  test "update refuses a category in a budget shared read-only" do
+    @family.update!(personal_budgets: true)
+    member = users(:family_member)
+    member_budget = @family.budgets.create!(user: member, start_date: 7.months.ago.beginning_of_month.to_date,
+                                            end_date: 7.months.ago.end_of_month.to_date, budgeted_spending: 800, currency: "USD")
+    line = member_budget.budget_categories.create!(category: @category, budgeted_spending: 200, currency: "USD")
+    BudgetShare.create!(owner: member, viewer: @user, permission: "read_only")
+
+    patch api_v1_budget_category_url(line), params: { budget_category: { budgeted_spending: 300 } },
+          headers: api_headers(write_key), as: :json
+    assert_response :forbidden
+    assert_equal 200, line.reload.budgeted_spending
+  end
+
+  private
+
+    def write_key(user = @user)
+      user.api_keys.where(name: "Test Write Key").destroy_all
+      ApiKey.create!(user: user, name: "Test Write Key", scopes: [ "read_write" ], source: "mobile",
+                     display_key: "test_rw_#{SecureRandom.hex(8)}")
+    end
 end

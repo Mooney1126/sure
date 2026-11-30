@@ -27,7 +27,7 @@ RSpec.describe 'API V1 Budgets', type: :request do
       name: 'API Docs Key',
       key: key,
       display_key: key,
-      scopes: %w[read],
+      scopes: %w[read_write],
       source: 'web'
     )
   end
@@ -140,6 +140,55 @@ RSpec.describe 'API V1 Budgets', type: :request do
         schema '$ref' => '#/components/schemas/ErrorResponse'
 
         let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+    end
+
+    patch 'Update a budget' do
+      tags 'Budgets'
+      description 'Sets the total planned spending and expected income, as the budget setup page does. ' \
+                  'Each field is optional; at least one is required. Needs a budget the caller can edit ' \
+                  '(the household budget, their own, or one shared with them read-write).'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+
+      let(:id) { budget.id }
+
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        properties: {
+          budget: {
+            type: :object,
+            properties: {
+              budgeted_spending: { type: :number, minimum: 0, description: 'Total planned spending for the period' },
+              expected_income: { type: :number, minimum: 0, description: 'Expected income for the period' }
+            }
+          }
+        }
+      }
+
+      let(:body) { { budget: { budgeted_spending: 3200, expected_income: 5200 } } }
+
+      response '200', 'budget updated' do
+        schema '$ref' => '#/components/schemas/Budget'
+
+        run_test!
+      end
+
+      response '404', 'budget not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+
+      response '422', 'a negative or non-numeric amount, or neither field given' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { budget: { budgeted_spending: -1 } } }
 
         run_test!
       end
