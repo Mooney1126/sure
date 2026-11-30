@@ -9,12 +9,17 @@ class RetirementPlan::Projection
   ONE = BigDecimal("1")
 
   # Two spending figures, on purpose. `annual_living_costs` is what a retired
-  # portfolio has to fund, so it drives the FI number. `annual_expenses` is
-  # everything the user spends now, loan payments included, so it drives the
-  # derived savings rate.
-  attr_reader :annual_living_costs, :annual_expenses, :annual_income, :current_assets, :safe_withdrawal_rate, :savings_rate
+  # portfolio has to fund, so it drives the FI number: the user's edited
+  # living-costs line when it applies (`living_costs_source` :stream), else
+  # the last 12 months' spending (:spending). `annual_expenses` is everything
+  # the user spends now, loan payments included, so it drives the derived
+  # savings rate.
+  attr_reader :annual_living_costs, :annual_expenses, :annual_income, :current_assets, :safe_withdrawal_rate, :savings_rate,
+              :living_costs_source
 
-  def initialize(annual_living_costs:, annual_expenses:, annual_income:, current_assets:, safe_withdrawal_rate:, savings_rate: nil)
+  def initialize(annual_living_costs:, annual_expenses:, annual_income:, current_assets:, safe_withdrawal_rate:, savings_rate: nil,
+                 living_costs_source: :spending)
+    @living_costs_source = living_costs_source
     @annual_living_costs = annual_living_costs.to_d
     @annual_expenses = annual_expenses.to_d
     @annual_income = annual_income.to_d

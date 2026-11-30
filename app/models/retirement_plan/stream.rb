@@ -15,6 +15,9 @@ class RetirementPlan::Stream < ApplicationRecord
 
   before_validation :default_currency, on: :create
   before_validation :value_amount_today, if: -> { will_save_change_to_annual_amount? || will_save_change_to_indexed? }
+  # Seeding goes through create, so only a later change of the amount marks
+  # the living-costs line as the user's own figure (RetirementPlan#projection).
+  before_update :mark_amount_edited, if: -> { source == "seeded_living_costs" && will_save_change_to_annual_amount? }
 
   validates :name, presence: true
   validates :currency, presence: true
@@ -51,6 +54,10 @@ class RetirementPlan::Stream < ApplicationRecord
     # on, so a new or changed amount is valued today unless the caller names
     # the date, as seeding does. So is one newly marked indexed: until then it
     # was a fixed nominal figure. Any other edit keeps the date.
+    def mark_amount_edited
+      self.amount_edited = true
+    end
+
     def value_amount_today
       self.valued_on = Date.current unless will_save_change_to_valued_on?
     end

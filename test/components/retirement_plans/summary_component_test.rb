@@ -20,6 +20,14 @@ class RetirementPlans::SummaryComponentTest < ViewComponent::TestCase
     assert_no_text I18n.t("retirement_plans.summary.unconverted", count: 0)
   end
 
+  test "the hint says which living costs the FI number comes from" do
+    render_inline(RetirementPlans::SummaryComponent.new(projection: projection, currency: "USD"))
+    assert_text "$40,000 a year of living costs over the last 12 months at a 4% withdrawal rate"
+
+    render_inline(RetirementPlans::SummaryComponent.new(projection: projection(living_costs_source: :stream), currency: "USD"))
+    assert_text "$40,000 a year from your living-costs line at a 4% withdrawal rate"
+  end
+
   # Independence needs progress of at least 1, so the figure and the bar must
   # not reach 100 before it.
   test "progress just short of the FI number does not read as 100%" do

@@ -98,8 +98,11 @@ class RetirementPlan < ApplicationRecord
     assets_as_of(as_of)
     current_assets = funding_total(as_of)
 
+    edited = edited_living_costs(as_of)
+
     RetirementPlan::Projection.new(
-      annual_living_costs: annual_living_costs(as_of),
+      annual_living_costs: edited || annual_living_costs(as_of),
+      living_costs_source: edited ? :stream : :spending,
       annual_expenses: annual_expenses(as_of: as_of),
       annual_income: annual_income(as_of: as_of),
       current_assets: current_assets,
@@ -281,12 +284,11 @@ class RetirementPlan < ApplicationRecord
     end
 
     # Two spending figures, on purpose. The contribution before retirement is
-    # #projection's: income less the median month over all history, without
+    # #projection's: income less the median month of the last 12, without
     # contributions, loan payments in. Spending after it is the streams. The
-    # living-costs stream is seeded once from #annual_living_costs, the
-    # figure the FI number is built from, but the user can change or delete
-    # it and the FI number keeps following the last 12 months' spending. The
-    # planner says so beside the streams.
+    # living-costs stream is seeded once from #annual_living_costs; once the
+    # user changes its amount, the FI number follows the line instead
+    # (#edited_living_costs).
     def simulation_inputs(as_of:)
       {
         as_of: as_of,
@@ -334,6 +336,28 @@ class RetirementPlan < ApplicationRecord
         linked = eligible_funding_accounts.where(id: funding_links.select(:account_id))
         linked.exists? ? asset_total(as_of, linked) : assets_as_of(as_of)
       end
+    end
+
+    # The living-costs line's amount in today's money, when the FI number
+    # should be built from it: the user has changed its amount, it is still an
+    # expense, and it is in force in the first year of retirement (the saved
+    # retirement date's year; with none, the reference year in FIRE mode, and
+    # nothing for a traditional plan). A line that ends part-way through
+    # retirement counts in full: cautious, never optimistic. Nil otherwise,
+    # and when the line has no rate into the family's currency.
+    def edited_living_costs(as_of)
+      line = streams.find { |stream| stream.source == "seeded_living_costs" }
+      return nil unless line&.kind == "expense" && line.amount_edited?
+
+      first_year = retirement_date&.year || (as_of.year if mode == "fire")
+      return nil if first_year.nil?
+      return nil if line.start_year && line.start_year > first_year
+      return nil if line.end_year && line.end_year < first_year
+
+      amount = line.to_simulation_stream(currency: user.family.currency, date: as_of).annual_amount
+      line.indexed? ? amount * RetirementPlan::Simulation.inflation_between(line.valued_on, as_of, inflation_rate.to_d) : amount
+    rescue Money::ConversionError
+      nil
     end
 
     def seed_living_costs(as_of)

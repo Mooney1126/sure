@@ -2,7 +2,7 @@
   <% if fi_number? %>
     <%= render DS::Stat.new(
       label: t("retirement_plans.summary.fi_number"), value: money(projection.fi_number), size: :xl,
-      hint: t("retirement_plans.summary.fi_number_explainer", expenses: money(projection.annual_living_costs), rate: withdrawal_rate),
+      hint: t(projection.living_costs_source == :stream ? "retirement_plans.summary.fi_number_explainer_stream" : "retirement_plans.summary.fi_number_explainer", expenses: money(projection.annual_living_costs), rate: withdrawal_rate),
       value_class: "privacy-sensitive", value_opts: { data: { fi_number: true } }, hint_class: "privacy-sensitive"
     ) %>
 

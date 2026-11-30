@@ -33,7 +33,8 @@ en:
       success: Financial independence settings saved
     summary:
       fi_number: Financial independence number
-      fi_number_explainer: "%{expenses} a year of living costs at a %{rate} withdrawal rate"
+      fi_number_explainer: "%{expenses} a year of living costs over the last 12 months at a %{rate} withdrawal rate"
+      fi_number_explainer_stream: "%{expenses} a year from your living-costs line at a %{rate} withdrawal rate"
       assets: "%{amount} in cash and investments"
       progress: "%{percent}% of the way"
       independent: "Financially independent · %{percent}%"
@@ -63,7 +64,7 @@ en:
       monte_carlo_loading: Running %{paths} simulations of your plan.
       streams: Spending and income
       add_stream: Add
-      streams_explainer: These lines drive your plan year by year. Your financial independence number is worked out from your spending over the last 12 months, so changing a line here moves the plan but not that number.
+      streams_explainer: These lines drive your plan year by year. Your financial independence number is worked out from your spending over the last 12 months until you change the amount of your living-costs line; from then on it uses that line.
       no_streams: Nothing added yet. Your living costs and loan repayments are added the first time you save your settings.
       columns:
         name: Name

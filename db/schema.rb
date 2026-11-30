@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_150000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_170000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -2334,6 +2334,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_150000) do
     t.integer "start_year"
     t.datetime "updated_at", null: false
     t.date "valued_on", null: false
+    t.boolean "amount_edited", default: false, null: false
     t.index ["account_id"], name: "index_retirement_plan_streams_on_account_id"
     t.index ["retirement_plan_id"], name: "index_retirement_plan_streams_on_retirement_plan_id"
     t.check_constraint "annual_amount > 0::numeric", name: "chk_retirement_plan_streams_amount"
