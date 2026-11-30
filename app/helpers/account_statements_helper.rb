@@ -79,6 +79,25 @@ module AccountStatementsHelper
     end
   end
 
+  # Where the statement's file opens, or nil when there is none to open.
+  def account_statement_file_path(statement, disposition: "inline")
+    return nil unless statement.file_available?
+
+    file_account_statement_path(statement, disposition: disposition)
+  end
+
+  def account_statement_source_badge(statement)
+    if statement.paperless_missing_at.present?
+      render("shared/badge", color: "warning") { t("account_statements.source.paperless_missing") }
+    elsif statement.paperless_document_id.present?
+      render("shared/badge") { t("account_statements.source.paperless") }
+    elsif statement.paperless_push_failed?
+      render("shared/badge", color: "error") { t("account_statements.source.push_failed") }
+    elsif statement.paperless_push_pending? || statement.paperless_push_queued?
+      render("shared/badge") { t("account_statements.source.push_pending") }
+    end
+  end
+
   def account_statement_file_icon(statement)
     if statement.pdf?
       "file-text"

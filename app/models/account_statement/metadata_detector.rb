@@ -36,12 +36,18 @@ class AccountStatement::MetadataDetector
   MAX_CSV_DATE_SAMPLES = 250
   MAX_CSV_SAMPLE_BYTES = 256
   MAX_PDF_METADATA_PAGES = 2
+  # Roughly the first pages of a statement's OCR text, where periods and
+  # balance summaries sit.
+  MAX_TEXT_METADATA_CHARS = 20_000
 
-  attr_reader :statement, :content
+  attr_reader :statement, :content, :text
 
-  def initialize(statement, content:)
+  # `text` is the document's text when it is already known (Paperless OCR),
+  # in place of reading it from `content`.
+  def initialize(statement, content:, text: nil)
     @statement = statement
     @content = content
+    @text = text
   end
 
   def apply
@@ -50,7 +56,9 @@ class AccountStatement::MetadataDetector
 
     # The document's own text is more reliable than the filename, so it runs
     # first and the filename only fills what it left blank.
-    if statement.pdf? && detect_from_pdf(output)
+    if text
+      metadata_sources << "paperless_text" if detect_from_pdf(output)
+    elsif statement.pdf? && detect_from_pdf(output)
       metadata_sources << "pdf_text"
     end
 
@@ -58,7 +66,9 @@ class AccountStatement::MetadataDetector
       metadata_sources << "filename"
     end
 
-    if statement.csv? && detect_from_csv(output)
+    if text
+      output["pdf_detection"] ||= "filename_only"
+    elsif statement.csv? && detect_from_csv(output)
       metadata_sources << "csv_dates"
     elsif statement.xlsx?
       output["spreadsheet_detection"] = "filename_only"
@@ -68,7 +78,7 @@ class AccountStatement::MetadataDetector
 
     output["metadata_sources"] = metadata_sources
     statement.sanitized_parser_output = output
-    statement.parser_confidence ||= if metadata_sources.include?("pdf_text")
+    statement.parser_confidence ||= if metadata_sources.include?("pdf_text") || metadata_sources.include?("paperless_text")
       0.85
     elsif metadata_sources.include?("csv_dates")
       0.65
@@ -153,6 +163,8 @@ class AccountStatement::MetadataDetector
     # top of a statement. Any reader failure leaves filename detection as the
     # fallback instead of failing the upload.
     def pdf_text
+      return text.to_s[0, MAX_TEXT_METADATA_CHARS] if text
+
       Pdf::TextExtractor.pages(content, max_pages: MAX_PDF_METADATA_PAGES).join("\n")
     rescue StandardError => e
       Rails.logger.info("AccountStatement::MetadataDetector - PDF text unavailable: #{e.class}")

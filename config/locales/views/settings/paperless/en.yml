@@ -1,0 +1,41 @@
+---
+en:
+  settings:
+    paperless:
+      check:
+        failed: "Could not reach Paperless: %{error}"
+        incomplete: "Paperless is reachable, but these are missing or have the wrong type: %{names}."
+        not_configured: Save the address and an API token first.
+        success: Paperless is reachable and has the Sure Account, Period Start and Period End fields and the Sure tag.
+      destroy:
+        success: Paperless connection removed.
+      show:
+        api_token_label: API token
+        api_token_not_set: No token saved yet.
+        api_token_placeholder: Paste a Paperless API token
+        api_token_set: A token is saved. Leave the field as it is to keep it.
+        base_url_label: Paperless address
+        check_title: Connection check
+        check_subtitle: Checks the token and that the custom fields and tag Sure uses exist.
+        create_fields: Create missing fields and tag
+        create_fields_confirm: "Create %{names} in Paperless?"
+        enabled_description: Statements are exchanged with Paperless during the regular sync.
+        enabled_label: Enabled
+        last_error_message: "%{error} (%{time}). The next sync tries again."
+        last_error_title: The last Paperless sync failed
+        last_synced: "Last synced with Paperless %{time}."
+        missing: Missing
+        never_synced: Not synced with Paperless yet.
+        page_title: Paperless
+        remove: Remove connection
+        remove_confirm: Remove the Paperless connection? Statements mirrored from Paperless stay in Sure, but their files can no longer be opened.
+        remove_description: Removes the address and token. Documents in Paperless are not changed.
+        remove_title: Remove
+        save: Save
+        subtitle: Mirror statements filed in Paperless-ngx and file statements uploaded to Sure there. Files stay in Paperless.
+        sync_note: Paperless syncs with the rest of your accounts, daily and whenever you sync.
+        test_connection: Test connection
+        title: Paperless-ngx
+        wrong_type: Wrong field type
+      update:
+        success: Paperless settings saved.

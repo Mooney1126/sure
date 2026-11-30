@@ -1,0 +1,12 @@
+---
+en:
+  activerecord:
+    attributes:
+      paperless_connection:
+        api_token: API token
+        base_url: Paperless address
+        enabled: Enabled
+  paperless_connection:
+    closed_suffix: "(closed)"
+    errors:
+      setup_incomplete: "Paperless is missing %{names}. Open Settings > Paperless and run the connection check."

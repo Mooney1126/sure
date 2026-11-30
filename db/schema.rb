@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_100100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -59,6 +59,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.string "institution_name_hint", limit: 200
     t.decimal "match_confidence", precision: 5, scale: 4
     t.decimal "opening_balance", precision: 19, scale: 4
+    t.bigint "paperless_document_id"
+    t.datetime "paperless_missing_at"
+    t.datetime "paperless_modified_at"
+    t.string "paperless_push_error", limit: 500
+    t.string "paperless_push_state"
+    t.datetime "paperless_synced_at"
+    t.string "paperless_task_id"
     t.decimal "parser_confidence", precision: 5, scale: 4
     t.date "period_end_on"
     t.date "period_start_on"
@@ -71,11 +78,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.index ["account_id", "period_start_on", "period_end_on"], name: "index_account_statements_on_account_period"
     t.index ["family_id", "checksum"], name: "index_account_statements_on_family_checksum"
     t.index ["family_id", "content_sha256"], name: "index_account_statements_on_family_content_sha256", unique: true, where: "(content_sha256 IS NOT NULL)"
+    t.index ["family_id", "paperless_document_id"], name: "index_account_statements_on_family_paperless_document", unique: true, where: "(paperless_document_id IS NOT NULL)"
+    t.index ["family_id", "paperless_push_state"], name: "index_account_statements_on_family_paperless_push_state", where: "(paperless_push_state IS NOT NULL)"
     t.index ["family_id", "review_status"], name: "index_account_statements_on_family_review_status"
     t.index ["suggested_account_id", "review_status"], name: "index_account_statements_on_suggested_account_review"
     t.check_constraint "account_last4_hint IS NULL OR char_length(account_last4_hint::text) <= 4", name: "chk_account_statements_account_last4_hint_length"
     t.check_constraint "account_name_hint IS NULL OR char_length(account_name_hint::text) <= 200", name: "chk_account_statements_account_name_hint_length"
-    t.check_constraint "byte_size <= 26214400", name: "chk_account_statements_byte_size_max"
+    t.check_constraint "byte_size <= 26214400 OR source::text = 'paperless'::text", name: "chk_account_statements_byte_size_max"
     t.check_constraint "byte_size > 0", name: "chk_account_statements_byte_size_positive"
     t.check_constraint "char_length(checksum::text) <= 64", name: "chk_account_statements_checksum_length"
     t.check_constraint "char_length(content_type::text) <= 100", name: "chk_account_statements_content_type_length"
@@ -84,10 +93,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.check_constraint "currency IS NULL OR char_length(currency::text) <= 3", name: "chk_account_statements_currency_length"
     t.check_constraint "institution_name_hint IS NULL OR char_length(institution_name_hint::text) <= 200", name: "chk_account_statements_institution_hint_length"
     t.check_constraint "match_confidence IS NULL OR match_confidence >= 0::numeric AND match_confidence <= 1::numeric", name: "chk_account_statements_match_confidence"
+    t.check_constraint "paperless_push_state IS NULL OR (paperless_push_state::text = ANY (ARRAY['pending'::character varying, 'queued'::character varying, 'failed'::character varying]::text[]))", name: "chk_account_statements_paperless_push_state"
     t.check_constraint "parser_confidence IS NULL OR parser_confidence >= 0::numeric AND parser_confidence <= 1::numeric", name: "chk_account_statements_parser_confidence"
     t.check_constraint "period_start_on IS NULL OR period_end_on IS NULL OR period_start_on <= period_end_on", name: "chk_account_statements_period_order"
     t.check_constraint "review_status::text = ANY (ARRAY['unmatched'::character varying::text, 'linked'::character varying::text, 'rejected'::character varying::text])", name: "chk_account_statements_review_status"
-    t.check_constraint "source::text = 'manual_upload'::text", name: "chk_account_statements_source"
+    t.check_constraint "source::text = ANY (ARRAY['manual_upload'::character varying, 'paperless'::character varying]::text[])", name: "chk_account_statements_source"
     t.check_constraint "upload_status::text = ANY (ARRAY['stored'::character varying::text, 'failed'::character varying::text])", name: "chk_account_statements_upload_status"
   end
 
@@ -1948,6 +1958,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.index ["page_key"], name: "index_page_cache_entries_on_page_key", unique: true
   end
 
+  create_table "paperless_connections", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "family_id", null: false
+    t.string "base_url", default: "http://paperless-ngx:8000", null: false
+    t.text "api_token"
+    t.boolean "enabled", default: false, null: false
+    t.datetime "sync_started_at"
+    t.datetime "last_synced_at"
+    t.text "last_error"
+    t.datetime "last_error_at"
+    t.jsonb "metadata", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["family_id"], name: "index_paperless_connections_on_family_id", unique: true
+  end
+
   create_table "plaid_accounts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.decimal "available_balance", precision: 19, scale: 4
     t.datetime "created_at", null: false
@@ -3383,6 +3408,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   add_foreign_key "onchain_wallet_accounts", "onchain_wallet_items"
   add_foreign_key "onchain_wallet_items", "families"
   add_foreign_key "page_cache_entries", "families", on_delete: :cascade
+  add_foreign_key "paperless_connections", "families"
   add_foreign_key "plaid_accounts", "plaid_items"
   add_foreign_key "plaid_items", "families"
   add_foreign_key "plaid_items", "users", column: "owner_id", on_delete: :nullify

@@ -31,6 +31,9 @@ en:
     destroy:
       failure: Statement could not be deleted.
       success: Statement deleted.
+    file:
+      paperless_error: The file could not be fetched from Paperless. Try again later.
+      unavailable: The file of this statement is not available.
     form:
       account_upload: Upload statement
       files_hint: PDF, CSV, or XLSX. %{max_size}MB max per file.
@@ -55,6 +58,11 @@ en:
       success: Linked statement to %{account}.
     period:
       unknown: Period unknown
+    source:
+      paperless: Paperless
+      paperless_missing: Removed from Paperless
+      push_failed: Not filed in Paperless
+      push_pending: Filing in Paperless
     reconciliation:
       checks:
         closing_balance: Closing balance
@@ -67,6 +75,7 @@ en:
     reject:
       success: Statement match rejected.
     show:
+      paperless_push_error: "Filing in Paperless: %{error}"
       account_label: Account
       account_last4_hint: Account last four
       account_name_hint: Account name hint

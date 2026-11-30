@@ -8,7 +8,7 @@ class Api::V1::AccountStatementsController < Api::V1::BaseController
   before_action :ensure_statement_manager
   before_action :set_statement, only: [ :show ]
 
-  helper_method :accessible_account_ids
+  helper_method :accessible_account_ids, :paperless_connection
 
   def index
     statements = family.account_statements
@@ -68,6 +68,12 @@ class Api::V1::AccountStatementsController < Api::V1::BaseController
 
     # Loaded once per request so rendering a page of statements checks each
     # suggested account without a query per row.
+    def paperless_connection
+      return @paperless_connection if defined?(@paperless_connection)
+
+      @paperless_connection = family.paperless_connection
+    end
+
     def accessible_account_ids
       @accessible_account_ids ||= current_resource_owner.accessible_accounts.pluck(:id).to_set
     end

@@ -16,6 +16,7 @@ class AccountStatement < ApplicationRecord
     end
   end
   InvalidUploadError = Class.new(StandardError)
+  FileUnavailableError = Class.new(StandardError)
 
   PreparedUpload = Data.define(:content, :filename, :content_type, :byte_size, :checksum, :content_sha256)
 
@@ -41,7 +42,12 @@ class AccountStatement < ApplicationRecord
   has_many :pdf_imports, -> { where(type: "PdfImport").ordered }, class_name: "PdfImport"
   has_one_attached :original_file, dependent: :purge_later
 
-  enum :source, { manual_upload: "manual_upload" }, validate: true, default: "manual_upload"
+  after_destroy_commit :ignore_paperless_document
+
+  # A paperless statement mirrors a Paperless document and has no file in Sure.
+  # A manual upload keeps its file until it has been filed in Paperless.
+  enum :source, { manual_upload: "manual_upload", paperless: "paperless" }, validate: true, default: "manual_upload"
+  enum :paperless_push_state, { pending: "pending", queued: "queued", failed: "failed" }, prefix: :paperless_push, validate: { allow_nil: true }
   enum :upload_status, { stored: "stored", failed: "failed" }, validate: true, default: "stored"
   enum :review_status, { unmatched: "unmatched", linked: "linked", rejected: "rejected" }, validate: true, default: "unmatched", scopes: false
 
@@ -54,8 +60,10 @@ class AccountStatement < ApplicationRecord
   before_validation :derive_detected_balances
 
   validates :filename, :content_type, :checksum, presence: true
-  validates :byte_size, presence: true, numericality: { greater_than: 0, less_than_or_equal_to: MAX_FILE_SIZE }
-  validates :content_type, inclusion: { in: ALLOWED_CONTENT_TYPES }
+  validates :byte_size, presence: true, numericality: { greater_than: 0 }
+  validates :byte_size, numericality: { less_than_or_equal_to: MAX_FILE_SIZE }, unless: :paperless?
+  validates :content_type, inclusion: { in: ALLOWED_CONTENT_TYPES }, unless: :paperless?
+  validates :paperless_document_id, uniqueness: { scope: :family_id }, allow_nil: true
   validates :content_sha256,
             format: { with: /\A[0-9a-f]{64}\z/ },
             uniqueness: { scope: :family_id, allow_nil: true, message: :duplicate_statement_file },
@@ -65,8 +73,8 @@ class AccountStatement < ApplicationRecord
   validate :suggested_account_belongs_to_family
   validate :period_order
   validate :currency_is_valid
-  validate :filename_extension_matches_content_type
-  validate :original_file_attached
+  validate :filename_extension_matches_content_type, unless: :paperless?
+  validate :original_file_attached, unless: :paperless_hosted?
   validate :original_file_constraints, if: -> { original_file.attached? }
 
   scope :ordered, -> { order(created_at: :desc) }
@@ -83,6 +91,7 @@ class AccountStatement < ApplicationRecord
     )
   }
   scope :with_account, -> { where.not(account_id: nil) }
+  scope :in_paperless, -> { where.not(paperless_document_id: nil) }
   # viewable_by? in SQL, so lists filter before they paginate: a linked
   # statement follows its account, an unlinked one is for statement managers.
   scope :viewable_by, ->(user) {
@@ -124,7 +133,8 @@ class AccountStatement < ApplicationRecord
         source: :manual_upload,
         upload_status: :stored,
         review_status: account.present? ? :linked : :unmatched,
-        currency: account&.currency || family.currency
+        currency: account&.currency || family.currency,
+        paperless_push_state: family.paperless_connection&.active? ? :pending : nil
       )
 
       statement.original_file.attach(
@@ -255,6 +265,31 @@ class AccountStatement < ApplicationRecord
       legacy_scope = prepared_upload.content_sha256.present? ? scope.where(content_sha256: nil) : scope
       legacy_scope.find_by(checksum: prepared_upload.checksum)
     end
+  end
+
+  # The file lives only in Paperless: mirrored from there, or uploaded here and
+  # filed there since.
+  def paperless_hosted?
+    paperless_document_id.present? && !original_file.attached?
+  end
+
+  def file_available?
+    return true if original_file.attached?
+
+    paperless_hosted? && paperless_missing_at.nil? && family.paperless_connection&.configured? || false
+  end
+
+  # The file's bytes, from Active Storage or, for a Paperless-hosted
+  # statement, fetched from Paperless on the spot.
+  def read_file
+    return original_file.download if original_file.attached?
+    raise FileUnavailableError, "Statement file is not available" unless file_available?
+
+    family.paperless_connection.client.download(paperless_document_id).body
+  end
+
+  def paperless_url
+    family.paperless_connection&.document_url(paperless_document_id)
   end
 
   def viewable_by?(user)
@@ -422,6 +457,16 @@ class AccountStatement < ApplicationRecord
   end
 
   private
+
+    # Deleting a mirrored statement in Sure leaves the document in Paperless;
+    # it is not mirrored again unless it changes there.
+    def ignore_paperless_document
+      return if paperless_document_id.blank?
+
+      family.paperless_connection&.ignore_document!(paperless_document_id, paperless_modified_at)
+    rescue StandardError => e
+      Rails.logger.warn("AccountStatement could not record ignored Paperless document: #{e.class}")
+    end
 
     def reconciliation_check(key:, statement_amount:, ledger_amount:)
       difference = statement_amount.to_d - ledger_amount.to_d

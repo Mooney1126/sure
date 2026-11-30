@@ -13,6 +13,10 @@ json.opening_balance account_statement.opening_balance&.to_s
 json.closing_balance account_statement.closing_balance&.to_s
 json.institution_name_hint account_statement.institution_name_hint
 json.account_last4_hint account_statement.account_last4_hint
+json.source account_statement.source
+json.paperless_document_id account_statement.paperless_document_id
+json.paperless_url paperless_connection&.document_url(account_statement.paperless_document_id)
+json.paperless_missing account_statement.paperless_missing_at.present?
 
 if account_statement.account
   json.account do

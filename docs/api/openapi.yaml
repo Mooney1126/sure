@@ -188,8 +188,10 @@ components:
           minimum: 1
         content_sha256:
           type: string
+          nullable: true
           description: SHA-256 of the file (lowercase hex); the vault stores each
-            file once per family
+            file once per family. Null for a statement mirrored from Paperless, whose
+            file Sure does not hold
         review_status:
           type: string
           enum:
@@ -219,6 +221,26 @@ components:
         account_last4_hint:
           type: string
           nullable: true
+        source:
+          type: string
+          enum:
+          - manual_upload
+          - paperless
+          description: 'manual_upload: uploaded to Sure; paperless: mirrored from
+            a Paperless-ngx document'
+        paperless_document_id:
+          type: integer
+          nullable: true
+          description: Paperless-ngx document holding the file, when the statement
+            is filed there
+        paperless_url:
+          type: string
+          nullable: true
+          description: Link to the document on the configured Paperless-ngx address
+        paperless_missing:
+          type: boolean
+          description: The Paperless document was deleted; the statement is kept without
+            a file
         account:
           allOf:
           - "$ref": "#/components/schemas/AccountStatementAccount"

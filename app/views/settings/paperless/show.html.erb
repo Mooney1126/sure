@@ -1,0 +1,106 @@
+<%= content_for :page_title, t(".page_title") %>
+
+<div class="space-y-4">
+  <% if @connection.last_error.present? %>
+    <%= render DS::Alert.new(
+      variant: :warning,
+      title: t(".last_error_title"),
+      message: t(".last_error_message", error: @connection.last_error, time: l(@connection.last_error_at || @connection.updated_at, format: :long))
+    ) %>
+  <% end %>
+
+  <%= settings_section title: t(".title"), subtitle: t(".subtitle") do %>
+    <%= styled_form_with model: @connection, url: settings_paperless_path, method: :patch, class: "space-y-4" do |form| %>
+      <%= form.text_field :base_url,
+                          label: t(".base_url_label"),
+                          placeholder: PaperlessConnection::DEFAULT_BASE_URL %>
+      <div>
+        <%= form.text_field :api_token,
+                            label: t(".api_token_label"),
+                            type: "password",
+                            autocomplete: "off",
+                            value: @connection.masked_token,
+                            placeholder: t(".api_token_placeholder") %>
+        <p class="text-xs text-secondary mt-1">
+          <%= @connection.api_token.present? ? t(".api_token_set") : t(".api_token_not_set") %>
+        </p>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <div>
+          <p class="text-sm font-medium text-primary"><%= t(".enabled_label") %></p>
+          <p class="text-xs text-secondary"><%= t(".enabled_description") %></p>
+        </div>
+        <%= form.toggle :enabled %>
+      </div>
+      <%= form.submit t(".save") %>
+    <% end %>
+  <% end %>
+
+  <% if @connection.persisted? %>
+    <%= settings_section title: t(".check_title"), subtitle: t(".check_subtitle") do %>
+      <% last_check = @connection.metadata["last_check"] %>
+      <ul class="space-y-2 text-sm">
+        <% [ PaperlessConnection::ACCOUNT_FIELD_NAME, PaperlessConnection::PERIOD_START_FIELD_NAME, PaperlessConnection::PERIOD_END_FIELD_NAME, PaperlessConnection::TAG_NAME ].each do |name| %>
+          <% problem = last_check && (Array(last_check["missing"]) + Array(last_check["invalid"])).include?(name) %>
+          <li class="flex items-center gap-2">
+            <% if last_check.nil? || last_check["error"].present? %>
+              <%= icon("circle-dashed", size: "sm") %>
+            <% elsif problem %>
+              <%= icon("circle-alert", size: "sm", color: "warning") %>
+            <% else %>
+              <%= icon("circle-check", size: "sm", color: "success") %>
+            <% end %>
+            <span class="text-primary"><%= name %></span>
+            <% if problem %>
+              <span class="text-xs text-warning">
+                <%= Array(last_check["invalid"]).include?(name) ? t(".wrong_type") : t(".missing") %>
+              </span>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+
+      <% if last_check&.dig("error").present? %>
+        <p class="text-sm text-destructive"><%= last_check["error"] %></p>
+      <% end %>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <%= render DS::Button.new(
+          text: t(".test_connection"),
+          variant: :secondary,
+          icon: "plug-zap",
+          href: test_connection_settings_paperless_path,
+          disabled: !@connection.configured?
+        ) %>
+        <% if last_check && Array(last_check["missing"]).any? %>
+          <%= render DS::Button.new(
+            text: t(".create_fields"),
+            variant: :secondary,
+            icon: "plus",
+            href: create_fields_settings_paperless_path,
+            confirm: t(".create_fields_confirm", names: Array(last_check["missing"]).to_sentence)
+          ) %>
+        <% end %>
+      </div>
+
+      <div class="text-xs text-secondary space-y-1">
+        <p>
+          <%= @connection.last_synced_at ? t(".last_synced", time: l(@connection.last_synced_at, format: :long)) : t(".never_synced") %>
+        </p>
+        <p><%= t(".sync_note") %></p>
+      </div>
+    <% end %>
+
+    <%= settings_section title: t(".remove_title") do %>
+      <p class="text-sm text-secondary"><%= t(".remove_description") %></p>
+      <%= render DS::Button.new(
+        text: t(".remove"),
+        variant: :destructive,
+        icon: "trash-2",
+        href: settings_paperless_path,
+        method: :delete,
+        confirm: t(".remove_confirm")
+      ) %>
+    <% end %>
+  <% end %>
+</div>

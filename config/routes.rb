@@ -445,6 +445,10 @@ Rails.application.routes.draw do
     end
     resources :sso_identities, only: :destroy
     resources :api_keys, only: [ :index, :show, :new, :create, :destroy ]
+    resource :paperless, controller: "paperless", only: %i[show update destroy] do
+      post :test_connection
+      post :create_fields
+    end
     resource :mcp, controller: "mcp", only: :show do
       delete "tokens/:token_id", to: "mcp#revoke", as: :revoke_token
     end
@@ -782,6 +786,7 @@ Rails.application.routes.draw do
 
   resources :account_statements, only: %i[index show create update destroy] do
     member do
+      get :file
       patch :link
       patch :unlink
       patch :reject

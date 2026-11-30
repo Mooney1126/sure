@@ -13,12 +13,16 @@
             <%= account_statement_status_badge(@statement) %>
             <span><%= number_to_human_size(@statement.byte_size) %></span>
             <span><%= @statement.content_type %></span>
+            <%= account_statement_source_badge(@statement) %>
           </div>
+          <% if @statement.paperless_push_error.present? %>
+            <p class="mt-2 text-xs text-warning"><%= t(".paperless_push_error", error: @statement.paperless_push_error) %></p>
+          <% end %>
         </div>
 
         <div class="flex items-center gap-3">
-          <% if @statement.original_file.attached? %>
-            <%= link_to rails_blob_path(@statement.original_file, disposition: "attachment"),
+          <% if @statement.file_available? %>
+            <%= link_to account_statement_file_path(@statement, disposition: "attachment"),
                         class: "inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-primary-hover" do %>
               <%= icon("download", size: "sm") %>
               <%= t(".download") %>

@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 class AccountStatementsController < ApplicationController
-  before_action :set_statement, only: %i[show update destroy link unlink reject]
+  before_action :set_statement, only: %i[show file update destroy link unlink reject]
   before_action :ensure_statement_manager!, only: %i[index create update destroy link unlink reject]
 
   def index
     account_statements = Current.family.account_statements
       .with_attached_original_file
-      .includes(:account, :suggested_account)
+      .includes(:account, :suggested_account, family: :paperless_connection)
     visible_storage_scope = Current.family.account_statements.viewable_by(Current.user)
     linked_statement_scope = account_statements.viewable_by(Current.user).with_account.by_period
 
@@ -32,6 +32,43 @@ class AccountStatementsController < ApplicationController
       [ @statement.filename, nil ]
     ]
     render layout: "settings"
+  end
+
+  # Opens the statement file. A file kept in Paperless is fetched from there
+  # and passed through, so the Paperless token never reaches the browser.
+  def file
+    disposition = params[:disposition] == "attachment" ? "attachment" : "inline"
+
+    if @statement.original_file.attached?
+      redirect_to rails_blob_path(@statement.original_file, disposition: disposition)
+      return
+    end
+
+    unless @statement.file_available?
+      redirect_to account_statement_path(@statement), alert: t("account_statements.file.unavailable")
+      return
+    end
+
+    download = Current.family.paperless_connection.client.download(@statement.paperless_document_id)
+    send_data download.body,
+              filename: @statement.filename,
+              type: download.content_type.presence || @statement.content_type,
+              disposition: disposition
+  rescue Paperless::Client::NotFoundError
+    @statement.update_columns(paperless_missing_at: Time.current)
+    redirect_to account_statement_path(@statement), alert: t("account_statements.file.unavailable")
+  rescue Paperless::Client::Error => e
+    DebugLogEntry.capture(
+      category: "paperless",
+      level: "warn",
+      message: "Paperless statement download failed",
+      source: self.class.name,
+      provider_key: "paperless",
+      family: Current.family,
+      account: @statement.account,
+      metadata: { statement_id: @statement.id, error: e.message.truncate(300) }
+    )
+    redirect_to account_statement_path(@statement), alert: t("account_statements.file.paperless_error")
   end
 
   def create

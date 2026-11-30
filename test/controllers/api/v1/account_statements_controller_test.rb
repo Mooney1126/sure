@@ -285,6 +285,30 @@ class Api::V1::AccountStatementsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "includes the source and the Paperless document without the token" do
+    Rails.configuration.stubs(:app_mode).returns("self_hosted".inquiry)
+    @family.create_paperless_connection!(base_url: "http://paperless-ngx:8000", api_token: "secret-paperless-token", enabled: true)
+    statement = @family.account_statements.create!(
+      source: :paperless, paperless_document_id: 77, account: @account, filename: "q3.pdf",
+      content_type: "application/pdf", byte_size: 10, checksum: "abc"
+    )
+    upload = AccountStatement.create_from_upload!(family: @family, account: @account, file: statement_upload)
+
+    get api_v1_account_statements_url, headers: api_headers(@api_key)
+
+    assert_response :success
+    rows = JSON.parse(response.body)["data"].index_by { |row| row["id"] }
+    assert_equal "paperless", rows[statement.id]["source"]
+    assert_equal 77, rows[statement.id]["paperless_document_id"]
+    assert_equal "http://paperless-ngx:8000/documents/77/details", rows[statement.id]["paperless_url"]
+    assert_equal false, rows[statement.id]["paperless_missing"]
+    assert_nil rows[statement.id]["content_sha256"]
+    assert_equal "manual_upload", rows[upload.id]["source"]
+    assert_nil rows[upload.id]["paperless_document_id"]
+    assert_nil rows[upload.id]["paperless_url"]
+    assert_not_includes response.body, "secret-paperless-token"
+  end
+
   private
 
     def create_api_key(user, scope)

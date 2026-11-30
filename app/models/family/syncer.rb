@@ -22,6 +22,7 @@ class Family::Syncer
   def perform_post_sync
     family.auto_match_transfers!
     family.backfill_provider_merchant_logos
+    sync_paperless_later
 
     Rails.logger.info("Applying rules for family #{family.id}")
     ApplyRulesJob.perform_later(family, warm_reports: true)
@@ -44,6 +45,15 @@ class Family::Syncer
   end
 
   private
+    # Statements reconcile against balances, so Paperless runs once the
+    # accounts have synced. It is its own job: a Paperless outage is recorded
+    # on the connection and never fails the family sync.
+    def sync_paperless_later
+      PaperlessSyncJob.perform_later(family) if family.paperless_connection&.active?
+    rescue => e
+      Rails.logger.error("Could not enqueue Paperless sync for family #{family.id}: #{e.class}")
+    end
+
     def child_syncables
       provider_items = self.class.syncable_item_associations.flat_map do |association|
         family.public_send(association).syncable
