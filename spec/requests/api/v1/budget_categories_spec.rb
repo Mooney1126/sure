@@ -27,7 +27,7 @@ RSpec.describe 'API V1 Budget Categories', type: :request do
       name: 'API Docs Key',
       key: key,
       display_key: key,
-      scopes: %w[read],
+      scopes: %w[read_write],
       source: 'web'
     )
   end
@@ -154,6 +154,55 @@ RSpec.describe 'API V1 Budget Categories', type: :request do
         schema '$ref' => '#/components/schemas/ErrorResponse'
 
         let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+    end
+
+    patch 'Update a budget category' do
+      tags 'Budget Categories'
+      description "Sets a category's allocation and rollover choice, as the budget page does. A subcategory's " \
+                  "change also moves its parent's allocation, and the rollover chain is recomputed. Each field is " \
+                  'optional; at least one is required. Needs a budget the caller can edit.'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+
+      let(:id) { budget_category.id }
+
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        properties: {
+          budget_category: {
+            type: :object,
+            properties: {
+              budgeted_spending: { type: :number, minimum: 0, description: 'Amount allocated to the category' },
+              rollover_enabled: { type: :boolean, description: 'Carry unspent money into the next period' }
+            }
+          }
+        }
+      }
+
+      let(:body) { { budget_category: { budgeted_spending: 450 } } }
+
+      response '200', 'budget category updated' do
+        schema '$ref' => '#/components/schemas/BudgetCategory'
+
+        run_test!
+      end
+
+      response '404', 'budget category not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+
+      response '422', 'a negative or non-numeric amount, a non-boolean rollover_enabled, or neither field given' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { budget_category: { budgeted_spending: 'abc' } } }
 
         run_test!
       end

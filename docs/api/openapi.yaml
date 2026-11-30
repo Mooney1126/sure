@@ -6189,6 +6189,54 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a budget category
+      tags:
+      - Budget Categories
+      description: Sets a category's allocation and rollover choice, as the budget
+        page does. A subcategory's change also moves its parent's allocation, and
+        the rollover chain is recomputed. Each field is optional; at least one is
+        required. Needs a budget the caller can edit.
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: budget category updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/BudgetCategory"
+        '404':
+          description: budget category not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: a negative or non-numeric amount, a non-boolean rollover_enabled,
+            or neither field given
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                budget_category:
+                  type: object
+                  properties:
+                    budgeted_spending:
+                      type: number
+                      minimum: 0
+                      description: Amount allocated to the category
+                    rollover_enabled:
+                      type: boolean
+                      description: Carry unspent money into the next period
+        required: true
   "/api/v1/budgets":
     get:
       summary: List budgets
@@ -6288,6 +6336,54 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update a budget
+      tags:
+      - Budgets
+      description: Sets the total planned spending and expected income, as the budget
+        setup page does. Each field is optional; at least one is required. Needs a
+        budget the caller can edit (the household budget, their own, or one shared
+        with them read-write).
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: budget updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Budget"
+        '404':
+          description: budget not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: a negative or non-numeric amount, or neither field given
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                budget:
+                  type: object
+                  properties:
+                    budgeted_spending:
+                      type: number
+                      minimum: 0
+                      description: Total planned spending for the period
+                    expected_income:
+                      type: number
+                      minimum: 0
+                      description: Expected income for the period
+        required: true
   "/api/v1/cash_flow":
     get:
       summary: Show cash flow and optional Sankey graph

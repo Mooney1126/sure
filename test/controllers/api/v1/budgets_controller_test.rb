@@ -209,4 +209,92 @@ class Api::V1::BudgetsControllerTest < ActionDispatch::IntegrationTest
   ensure
     api_key_without_read&.destroy
   end
+
+  test "update sets planned spending and expected income" do
+    patch api_v1_budget_url(@budget.id),
+          params: { budget: { budgeted_spending: "3250.50", expected_income: 6000 } },
+          headers: api_headers(write_key), as: :json
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_equal @budget.id, body["id"]
+    @budget.reload
+    assert_equal BigDecimal("3250.50"), @budget.budgeted_spending
+    assert_equal 6000, @budget.expected_income
+  end
+
+  test "update changes only the amounts it is given" do
+    patch api_v1_budget_url(@budget.id), params: { budget: { expected_income: 5500 } }, headers: api_headers(write_key), as: :json
+
+    assert_response :success
+    assert_equal 3000, @budget.reload.budgeted_spending
+    assert_equal 5500, @budget.expected_income
+  end
+
+  test "update refuses a negative, non-numeric or missing amount" do
+    [ { budgeted_spending: -1 }, { expected_income: "lots" }, { budgeted_spending: "" }, {} ].each do |fields|
+      patch api_v1_budget_url(@budget.id), params: { budget: fields }, headers: api_headers(write_key), as: :json
+      assert_response :unprocessable_entity, "expected 422 for #{fields.inspect}"
+    end
+    assert_equal 3000, @budget.reload.budgeted_spending
+  end
+
+  test "update needs the read_write scope" do
+    patch api_v1_budget_url(@budget.id), params: { budget: { budgeted_spending: 1 } }, headers: api_headers(@api_key), as: :json
+
+    assert_response :forbidden
+    assert_equal 3000, @budget.reload.budgeted_spending
+  end
+
+  test "update requires authentication" do
+    patch api_v1_budget_url(@budget.id), params: { budget: { budgeted_spending: 1 } }, as: :json
+
+    assert_response :unauthorized
+  end
+
+  test "update returns not found for another family's or a malformed budget" do
+    patch api_v1_budget_url(@other_budget.id), params: { budget: { budgeted_spending: 1 } }, headers: api_headers(write_key), as: :json
+    assert_response :not_found
+    assert_equal 1000, @other_budget.reload.budgeted_spending
+
+    patch api_v1_budget_url("not-a-uuid"), params: { budget: { budgeted_spending: 1 } }, headers: api_headers(write_key), as: :json
+    assert_response :not_found
+  end
+
+  test "update refuses a guest" do
+    guest = users(:intro_user)
+    guest_budget = guest.family.budgets.create!(start_date: 2.months.ago.beginning_of_month.to_date,
+                                                end_date: 2.months.ago.end_of_month.to_date, budgeted_spending: 100, currency: "USD")
+
+    patch api_v1_budget_url(guest_budget.id), params: { budget: { budgeted_spending: 200 } },
+          headers: api_headers(write_key(guest)), as: :json
+
+    assert_response :forbidden
+    assert_equal 100, guest_budget.reload.budgeted_spending
+  end
+
+  test "update follows the budget share: read-only refused, read-write allowed" do
+    @family.update!(personal_budgets: true)
+    member = users(:family_member)
+    member_budget = @family.budgets.create!(user: member, start_date: 5.months.ago.beginning_of_month.to_date,
+                                            end_date: 5.months.ago.end_of_month.to_date, budgeted_spending: 800, currency: "USD")
+    share = BudgetShare.create!(owner: member, viewer: @user, permission: "read_only")
+
+    patch api_v1_budget_url(member_budget.id), params: { budget: { budgeted_spending: 900 } }, headers: api_headers(write_key), as: :json
+    assert_response :forbidden
+    assert_equal 800, member_budget.reload.budgeted_spending
+
+    share.update!(permission: "read_write")
+    patch api_v1_budget_url(member_budget.id), params: { budget: { budgeted_spending: 900 } }, headers: api_headers(write_key), as: :json
+    assert_response :success
+    assert_equal 900, member_budget.reload.budgeted_spending
+  end
+
+  private
+
+    def write_key(user = @user)
+      user.api_keys.where(name: "Test Write Key").destroy_all
+      ApiKey.create!(user: user, name: "Test Write Key", scopes: [ "read_write" ], source: "mobile",
+                     display_key: "test_rw_#{SecureRandom.hex(8)}")
+    end
 end

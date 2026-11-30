@@ -2,10 +2,12 @@
 
 class Api::V1::BudgetCategoriesController < Api::V1::BaseController
   include Pagy::Backend
+  include Api::V1::BudgetWriting
 
-  before_action :ensure_read_scope
-  before_action :refresh_rollover_chains
-  before_action :set_budget_category, only: :show
+  before_action :ensure_read_scope, only: %i[index show]
+  before_action :ensure_write_scope, :reject_guest_writes!, only: :update
+  before_action :refresh_rollover_chains, only: %i[index show]
+  before_action :set_budget_category, only: %i[show update]
 
   def index
     budget_categories_query = apply_filters(budget_categories_scope)
@@ -25,6 +27,34 @@ class Api::V1::BudgetCategoriesController < Api::V1::BaseController
     render :show
   end
 
+  # Sets a category's allocation and rollover choice, as the web's budget
+  # page does: a subcategory's change moves its parent's allocation, and the
+  # rollover chain is recomputed.
+  def update
+    budget = @budget_category.budget
+    return unless ensure_budget_editable!(budget)
+
+    budgeted_spending = amount_param(budget_category_params, :budgeted_spending)
+    rollover_enabled = rollover_enabled_param
+    if budgeted_spending.nil? && rollover_enabled.nil?
+      return render_validation_error("Pass budgeted_spending or rollover_enabled")
+    end
+
+    BudgetCategory.transaction do
+      unless rollover_enabled.nil?
+        @budget_category.update!(rollover_enabled: rollover_enabled)
+        @budget_category.propagate_rollover_choice_forward!
+      end
+      @budget_category.update_budgeted_spending!(budgeted_spending) unless budgeted_spending.nil?
+    end
+
+    Budget::RolloverCalculator.new(family: budget.family, user: budget.user).recompute!
+    @budget_category.reload
+    render :show
+  rescue Api::V1::BudgetWriting::InvalidParamError => e
+    render_validation_error(e.message)
+  end
+
   private
 
     def set_budget_category
@@ -35,6 +65,23 @@ class Api::V1::BudgetCategoriesController < Api::V1::BaseController
 
     def ensure_read_scope
       authorize_scope!(:read)
+    end
+
+    def budget_category_params
+      raw = params.fetch(:budget_category, {})
+      raw.respond_to?(:key?) ? raw : {}
+    end
+
+    def rollover_enabled_param
+      return nil unless budget_category_params.key?(:rollover_enabled)
+
+      value = budget_category_params[:rollover_enabled]
+      return value if value == true || value == false
+
+      casted = ActiveModel::Type::Boolean.new.cast(value)
+      raise Api::V1::BudgetWriting::InvalidParamError, "rollover_enabled must be true or false" if casted.nil? || !%w[true false 1 0].include?(value.to_s)
+
+      casted
     end
 
     # `rolled_over_amount` is materialized, and the web pages that show it
