@@ -176,12 +176,14 @@ class PlaidAccount::Investments::RetirementPlanImportTest < ActiveSupport::TestC
     provider_id = @plaid_account.account_provider.id
     account.holdings.where(security: trust).update_all(security_id: @vfiax.id)
     account.trades.where(security: trust).update_all(security_id: @vfiax.id)
+    # Daily rows the calculator stored for the proxy, as a sync would have.
+    account.holdings.create!(security: @vfiax, date: SNAPSHOT_DATE + 1, qty: 10, price: 390, amount: 3900, currency: "USD")
     assert account.holdings.where(security: @vfiax, date: SNAPSHOT_DATE, account_provider_id: provider_id).exists?
 
     process_investments
 
     account.reload
-    assert_not account.holdings.where(security: @vfiax, date: SNAPSHOT_DATE).exists?
+    assert_not account.holdings.where(security: @vfiax).exists?, "no snapshot or calculated row stays on the proxy"
     assert_equal BigDecimal("4000"), account.holdings.find_by!(security: trust, date: SNAPSHOT_DATE).amount
     assert_not account.trades.where(security: @vfiax).exists?
     assert_equal BigDecimal("596234"), account.holdings.where(date: SNAPSHOT_DATE).sum(:amount)

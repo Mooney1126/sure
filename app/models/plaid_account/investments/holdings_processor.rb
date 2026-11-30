@@ -52,6 +52,22 @@ class PlaidAccount::Investments::HoldingsProcessor
         .where.not(security_id: security_ids)
         .where(security_locked: false, cost_basis_locked: false)
         .delete_all
+
+      # The daily rows the holdings calculator stored for a security that is
+      # no longer held stay unless removed: linked accounts are recalculated
+      # backwards from the snapshot, which only rewrites the securities it
+      # still has. A security still showing on or after the snapshot date,
+      # absent from the snapshot and with no trades left, loses them. Rows of
+      # positions closed before the snapshot date are left as history.
+      # Held means: in this snapshot, traded, or held through any provider on
+      # the account (another provider may hold a security this one doesn't).
+      kept = security_ids | account.trades.distinct.pluck(:security_id) |
+        account.holdings.where.not(account_provider_id: nil).distinct.pluck(:security_id)
+      orphaned = account.holdings.where(account_provider_id: nil).where("date >= ?", snapshot_date)
+        .where.not(security_id: kept).distinct.pluck(:security_id)
+      return if orphaned.empty?
+
+      account.holdings.where(security_id: orphaned, account_provider_id: nil, security_locked: false, cost_basis_locked: false).delete_all
     end
 
     def retire_rows_after(snapshot_date)
