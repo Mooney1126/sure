@@ -41,10 +41,14 @@ class PlaidAccount::Investments::RetirementPlanImportTest < ActiveSupport::TestC
     assert_nil security.find_or_fetch_price(date: SNAPSHOT_DATE)
   end
 
-  test "a proxy that has a ticker stands in for an untickered security" do
-    assert_no_difference "Security.count" do
-      assert_equal @vfiax, new_resolver.resolve(plaid_security_id: "sec_s_and_p_ct").security
-    end
+  # A proxy is a public fund with a similar mix, not the same fund: pricing a
+  # plan's trust as its proxy misvalued a real target-date fund by more than half.
+  test "an untickered security is its own offline security even when its proxy has a ticker" do
+    security = new_resolver.resolve(plaid_security_id: "sec_s_and_p_ct").security
+
+    assert_not_equal @vfiax, security
+    assert security.offline?
+    assert_equal "S&P 500 Collective Trust", security.name
   end
 
   test "a proxy without a ticker, or missing from the payload, leaves the fund its own security" do
@@ -158,6 +162,41 @@ class PlaidAccount::Investments::RetirementPlanImportTest < ActiveSupport::TestC
     assert_no_difference [ "Entry.count", "Holding.count", "Security.count" ] do
       process_investments
     end
+  end
+
+  # The earlier import priced a plan trust as its tickered proxy: its trades and
+  # its snapshot holding sat on the proxy's security. A re-sync moves the trades
+  # to the fund's own offline security and drops the proxy's snapshot row, so
+  # the holdings add up to the balance again.
+  test "re-syncing moves a fund off the proxy it was priced as" do
+    AccountProvider.create!(account: account, provider: @plaid_account)
+    @plaid_account.reload
+    process_investments
+    trust = security_for("sec_s_and_p_ct")
+    provider_id = @plaid_account.account_provider.id
+    account.holdings.where(security: trust).update_all(security_id: @vfiax.id)
+    account.trades.where(security: trust).update_all(security_id: @vfiax.id)
+    assert account.holdings.where(security: @vfiax, date: SNAPSHOT_DATE, account_provider_id: provider_id).exists?
+
+    process_investments
+
+    account.reload
+    assert_not account.holdings.where(security: @vfiax, date: SNAPSHOT_DATE).exists?
+    assert_equal BigDecimal("4000"), account.holdings.find_by!(security: trust, date: SNAPSHOT_DATE).amount
+    assert_not account.trades.where(security: @vfiax).exists?
+    assert_equal BigDecimal("596234"), account.holdings.where(date: SNAPSHOT_DATE).sum(:amount)
+  end
+
+  test "a holding the user locked survives a snapshot that no longer sends its security" do
+    AccountProvider.create!(account: account, provider: @plaid_account)
+    @plaid_account.reload
+    process_investments
+    locked = account.holdings.create!(security: @vfiax, date: SNAPSHOT_DATE, qty: 1, price: 500, amount: 500, currency: "USD",
+                                      account_provider_id: @plaid_account.account_provider.id, security_locked: true)
+
+    process_investments
+
+    assert Holding.exists?(locked.id)
   end
 
   test "a brokerage account with tickered securities and brokerage cash imports as before" do

@@ -12,7 +12,8 @@ class PlaidAccount::Investments::HoldingsProcessor
     snapshot_date = plaid_account.holdings_snapshot_date
     capture_unparseable_price_dates(snapshot_date)
 
-    positions.each do |position|
+    current = positions
+    current.each do |position|
       import_adapter.import_holding(
         security: position[:security],
         quantity: position[:quantity],
@@ -27,6 +28,7 @@ class PlaidAccount::Investments::HoldingsProcessor
     end
 
     retire_rows_after(snapshot_date)
+    retire_securities_missing_on(snapshot_date, current.map { |position| position[:security].id })
   end
 
   private
@@ -38,6 +40,20 @@ class PlaidAccount::Investments::HoldingsProcessor
     # written. A correction the user made on one moves to the snapshot row
     # first, oldest row first so the latest wins. Other providers' rows, and
     # rows with no provider, are kept.
+    # The snapshot is complete for its date: a security this provider holds on
+    # that date and no longer sends (sold, or resolved to another security,
+    # as a plan fund once priced as its proxy was) is removed, unless a user
+    # locked it. Earlier snapshot dates are left as they were.
+    def retire_securities_missing_on(snapshot_date, security_ids)
+      account_provider_id = plaid_account.account_provider&.id
+      return if account_provider_id.nil? || security_ids.empty?
+
+      Holding.where(account_provider_id: account_provider_id, date: snapshot_date)
+        .where.not(security_id: security_ids)
+        .where(security_locked: false, cost_basis_locked: false)
+        .delete_all
+    end
+
     def retire_rows_after(snapshot_date)
       account_provider_id = plaid_account.account_provider&.id
       return if account_provider_id.nil?

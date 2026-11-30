@@ -73,14 +73,13 @@ class PlaidAccount::Investments::SecurityResolver
     def get_plaid_security(plaid_security_id)
       security = securities.find { |s| s["security_id"] == plaid_security_id }
 
-      return security if security.present? && security["ticker_symbol"].present?
+      # A security Plaid sends is used as itself, even without a ticker. Its
+      # proxy_security_id names a public fund with a similar mix, not the same
+      # fund: a plan's collective trust has its own unit price, so pricing it
+      # as the proxy (market prices for a different share) misvalues it.
+      return security if security.present?
 
-      proxy_id = security&.dig("proxy_security_id")
-      proxy = securities.find { |s| s["security_id"] == proxy_id && s["ticker_symbol"].present? } if proxy_id.present?
-
-      proxy ||
-        securities.find { |s| s["proxy_security_id"] == plaid_security_id && s["ticker_symbol"].present? } ||
-        security
+      securities.find { |s| s["proxy_security_id"] == plaid_security_id && s["ticker_symbol"].present? }
     end
 
     # Reused on every sync and by every family whose Plaid data names the same
