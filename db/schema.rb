@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_100100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_100200) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -125,6 +125,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_100100) do
     t.uuid "owner_id"
     t.uuid "plaid_account_id"
     t.uuid "simplefin_account_id"
+    t.string "statement_frequency", default: "monthly", null: false
     t.string "status", default: "active"
     t.string "subtype"
     t.datetime "updated_at", null: false
@@ -141,6 +142,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_100100) do
     t.index ["simplefin_account_id"], name: "index_accounts_on_simplefin_account_id"
     t.index ["status"], name: "index_accounts_on_status"
     t.check_constraint "cost_basis_method::text = ANY (ARRAY['average'::character varying::text, 'fifo'::character varying::text])", name: "accounts_cost_basis_method_known"
+    t.check_constraint "statement_frequency::text = ANY (ARRAY['monthly'::character varying, 'quarterly'::character varying, 'semiannual'::character varying, 'annual'::character varying, 'auto'::character varying]::text[])", name: "chk_accounts_statement_frequency"
   end
 
   create_table "active_storage_attachments", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

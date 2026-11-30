@@ -11,7 +11,10 @@ class Account < ApplicationRecord
   # Property checks its cost tag once it belongs to a saved account; a new
   # one cannot reach the family yet, so the new account checks it.
   validate :cost_tag_in_family, if: -> { new_record? && property? && accountable&.cost_tag_id.present? }
+  STATEMENT_FREQUENCIES = %w[monthly quarterly semiannual annual auto].freeze
+
   validates :name, :balance, :currency, presence: true
+  validates :statement_frequency, inclusion: { in: STATEMENT_FREQUENCIES }
   validate :owner_belongs_to_family, if: -> { owner_id.present? && family_id.present? }
 
   belongs_to :family

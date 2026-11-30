@@ -20,6 +20,8 @@ module AccountStatementsHelper
       "bg-container-inset text-subdued ring-alpha-black-25"
     when "covered"
       "bg-success/10 text-success ring-success/20"
+    when "due"
+      "bg-info/10 text-info ring-info/20"
     when "duplicate", "ambiguous"
       "bg-warning/10 text-warning ring-warning/20"
     when "mismatched"
@@ -38,7 +40,33 @@ module AccountStatementsHelper
   end
 
   def account_statement_coverage_label(month)
-    account_statement_month_label(month.date)
+    case month.frequency
+    when "quarterly"
+      t("account_statements.coverage.quarter_label", quarter: ((month.date.month - 1) / 3) + 1, year: month.date.year)
+    when "semiannual"
+      t("account_statements.coverage.half_label", half: month.date.month <= 6 ? 1 : 2, year: month.date.year)
+    when "annual"
+      month.date.year.to_s
+    else
+      account_statement_month_label(month.date)
+    end
+  end
+
+  def account_statement_coverage_grid_classes(coverage)
+    case coverage.frequency
+    when "quarterly" then "grid-cols-2 sm:grid-cols-4"
+    when "semiannual" then "grid-cols-2"
+    when "annual" then "grid-cols-1"
+    else "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+    end
+  end
+
+  def account_statement_frequency_options(account, coverage)
+    Account::STATEMENT_FREQUENCIES.map do |frequency|
+      label = t("account_statements.frequency.#{frequency}")
+      label = t("account_statements.frequency.auto_with_value", value: t("account_statements.frequency.#{coverage.frequency}")) if frequency == "auto" && account.statement_frequency == "auto"
+      [ label, frequency ]
+    end
   end
 
   def account_statement_month_label(date)

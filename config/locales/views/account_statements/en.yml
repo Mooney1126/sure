@@ -6,17 +6,21 @@ en:
       coverage_description: Historical months backed by uploaded statements and balance checks.
       coverage_range: "%{start} - %{end}"
       empty: No statements linked to this account yet.
+      frequency_label: Statement frequency
       open_inbox: Inbox
       statements_title: Statements
       year_label: Coverage year
     balance:
       unknown: Unknown
     coverage:
+      half_label: "H%{half} %{year}"
+      quarter_label: "Q%{quarter} %{year}"
       status:
         ambiguous: Ambiguous
         covered: Covered
         duplicate: Duplicate
         mismatched: Mismatched
+        due: Due
         missing: Missing
         not_expected: Not expected
     create:
@@ -34,6 +38,13 @@ en:
     file:
       paperless_error: The file could not be fetched from Paperless. Try again later.
       unavailable: The file of this statement is not available.
+    frequency:
+      annual: Annual statements
+      auto: Detect from statements
+      auto_with_value: "Detect from statements (%{value})"
+      monthly: Monthly statements
+      quarterly: Quarterly statements
+      semiannual: Semi-annual statements
     form:
       account_upload: Upload statement
       files_hint: PDF, CSV, or XLSX. %{max_size}MB max per file.
@@ -125,3 +136,6 @@ en:
       success: Statement moved back to the unmatched inbox.
     update:
       success: Statement updated.
+  account_statement_frequencies:
+    update:
+      success: Statement frequency updated.

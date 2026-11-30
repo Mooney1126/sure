@@ -3,7 +3,7 @@
 require "test_helper"
 require Rails.root.join("test/support/paperless_test_helper").to_s
 
-# Statements whose file is kept in Paperless.
+# Statements whose file is kept in Paperless, and the statement frequency.
 class AccountStatementsPaperlessTest < ActionDispatch::IntegrationTest
   include PaperlessTestHelper
 
@@ -75,10 +75,27 @@ class AccountStatementsPaperlessTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "the account statements tab links Paperless files" do
+  test "the account statements tab links Paperless files and offers the frequency" do
     get account_url(@account, tab: "statements")
 
     assert_response :success
     assert_select "a[href='#{file_account_statement_path(@statement, disposition: 'inline')}']"
+    assert_select "select[name='account[statement_frequency]']"
+  end
+
+  test "sets the statement frequency and draws quarters" do
+    patch account_statement_frequency_url(@account), params: { account: { statement_frequency: "quarterly" } }
+
+    assert_redirected_to account_url(@account, tab: "statements")
+    assert_equal "quarterly", @account.reload.statement_frequency
+
+    get account_url(@account, tab: "statements", statement_year: 2026)
+    assert_includes response.body, "Q3 2026"
+  end
+
+  test "refuses an unknown statement frequency" do
+    patch account_statement_frequency_url(@account), params: { account: { statement_frequency: "weekly" } }
+
+    assert_equal "monthly", @account.reload.statement_frequency
   end
 end

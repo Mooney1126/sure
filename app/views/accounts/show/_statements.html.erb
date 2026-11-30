@@ -9,6 +9,18 @@
         <p class="text-xs text-secondary"><%= account_statement_coverage_range(coverage) %></p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
+        <% if can_manage_statements %>
+          <%= form_with model: account, scope: :account, url: account_statement_frequency_path(account), method: :patch, data: { controller: "auto-submit-form", turbo_frame: "_top" } do |form| %>
+            <%= form.select :statement_frequency,
+                            account_statement_frequency_options(account, coverage),
+                            { selected: account.statement_frequency },
+                            class: "bg-container border border-secondary rounded-lg px-3 py-2 text-sm pr-7 cursor-pointer text-primary focus:outline-hidden focus:ring-0",
+                            data: { "auto-submit-form-target": "auto" },
+                            aria: { label: t("account_statements.account_tab.frequency_label") } %>
+          <% end %>
+        <% else %>
+          <span class="text-sm text-secondary"><%= t("account_statements.frequency.#{coverage.frequency}") %></span>
+        <% end %>
         <%= form_with url: account_path(account), method: :get, data: { controller: "auto-submit-form" } do |form| %>
           <%= form.hidden_field :tab, value: "statements" %>
           <%= form.select :statement_year,
@@ -27,8 +39,8 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-container rounded-lg shadow-border-xs p-3">
-      <% coverage.months.each do |month| %>
+    <div class="grid <%= account_statement_coverage_grid_classes(coverage) %> gap-2 bg-container rounded-lg shadow-border-xs p-3">
+      <% coverage.periods.each do |month| %>
         <div class="rounded-lg ring px-3 py-2 <%= account_statement_coverage_classes(month.status) %>">
           <p class="text-xs font-medium"><%= account_statement_coverage_label(month) %></p>
           <p class="text-xs capitalize"><%= t("account_statements.coverage.status.#{month.status}") %></p>

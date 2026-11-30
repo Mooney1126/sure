@@ -782,6 +782,7 @@ Rails.application.routes.draw do
     end
 
     resource :sharing, only: [ :show, :update ], controller: "account_sharings"
+    resource :statement_frequency, only: :update, controller: "account_statement_frequencies"
   end
 
   resources :account_statements, only: %i[index show create update destroy] do
