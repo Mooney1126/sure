@@ -12,30 +12,14 @@ class PlaidAccount::Investments::HoldingsProcessor
     snapshot_date = plaid_account.holdings_snapshot_date
     capture_unparseable_price_dates(snapshot_date)
 
-    holdings.each do |plaid_holding|
-      resolved_security_result = security_resolver.resolve(plaid_security_id: plaid_holding["security_id"])
-
-      next unless resolved_security_result.security.present?
-
-      security = resolved_security_result.security
-
-      # Parse quantity and price into BigDecimal for proper arithmetic
-      quantity_bd = parse_decimal(plaid_holding["quantity"])
-      price_bd = parse_decimal(plaid_holding["institution_price"])
-
-      # Skip if essential values are missing
-      next if quantity_bd.nil? || price_bd.nil?
-
-      # Compute amount using BigDecimal arithmetic to avoid floating point drift
-      amount_bd = quantity_bd * price_bd
-
+    positions.each do |position|
       import_adapter.import_holding(
-        security: security,
-        quantity: quantity_bd,
-        amount: amount_bd,
-        currency: plaid_holding["iso_currency_code"] || @currency || account.currency,
+        security: position[:security],
+        quantity: position[:quantity],
+        amount: position[:amount],
+        currency: position[:currency],
         date: snapshot_date,
-        price: price_bd,
+        price: position[:price],
         account_provider_id: plaid_account.account_provider&.id,
         source: "plaid",
         delete_future_holdings: false  # Plaid doesn't allow holdings deletion
@@ -86,6 +70,35 @@ class PlaidAccount::Investments::HoldingsProcessor
         account_provider: plaid_account.account_provider,
         metadata: { unparseable_dates: unparseable.first(5).map(&:to_s), count: unparseable.size, snapshot_date: snapshot_date.iso8601 }
       )
+    end
+
+    # One position per security and currency. A 401(k) reports a row per
+    # money source (pre-tax, after-tax, match, profit sharing) for the same
+    # fund, and a holding is stored once per security, date and currency, so
+    # the rows are summed here; imported one by one, each would overwrite the
+    # last. Two Plaid securities that resolve to the same security (a proxy)
+    # are summed the same way.
+    def positions
+      grouped = holdings.each_with_object({}) do |plaid_holding, positions|
+        security = security_resolver.resolve(plaid_security_id: plaid_holding["security_id"]).security
+        next if security.nil?
+
+        quantity = parse_decimal(plaid_holding["quantity"])
+        price = parse_decimal(plaid_holding["institution_price"])
+        next if quantity.nil? || price.nil?
+
+        currency = plaid_holding["iso_currency_code"] || @currency || account.currency
+        position = positions[[ security.id, currency ]] ||= { security: security, currency: currency, quantity: BigDecimal("0"), amount: BigDecimal("0"), price: price }
+        position[:quantity] += quantity
+        # BigDecimal arithmetic, so the amount has no floating point drift
+        position[:amount] += quantity * price
+      end
+
+      grouped.values.each do |position|
+        # The rows of one fund carry the same price; a summed quantity of zero
+        # keeps it rather than dividing by zero.
+        position[:price] = position[:amount] / position[:quantity] unless position[:quantity].zero?
+      end
     end
 
     def import_adapter

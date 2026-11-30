@@ -294,11 +294,34 @@ class PlaidAccount::Investments::TransactionsProcessorTest < ActiveSupport::Test
     end
   end
 
-  test "a buy with subtype contribution stays a Buy" do
-    entry = process_plaid_transaction(trade_row("buy_contrib_1", "buy", "contribution"))
+  test "a buy with subtype contribution stays a Buy when a cash contribution records the inflow" do
+    cash_leg = cash_row("cash_contrib_leg", "contribution", "retirement contribution").merge("amount" => -12.5)
+    entry = process_plaid_transactions([ cash_leg, trade_row("buy_contrib_1", "buy", "contribution") ], "buy_contrib_1")
 
     assert_equal "Buy", entry.trade.investment_activity_label
     assert_equal :internal, classify(entry)
+  end
+
+  test "a buy with subtype contribution and no cash leg is a Contribution" do
+    entry = process_plaid_transaction(trade_row("buy_contrib_2", "buy", "contribution"))
+
+    assert_equal "Contribution", entry.trade.investment_activity_label
+    assert_equal :external_inflow, classify(entry)
+  end
+
+  test "re-syncing a contribution buy stored as Buy relabels it Contribution" do
+    entry = process_plaid_transaction(trade_row("buy_contrib_3", "buy", "contribution"))
+    entry.trade.update_columns(investment_activity_label: "Buy")
+
+    assert_changes -> { entry.trade.reload.investment_activity_label }, from: "Buy", to: "Contribution" do
+      PlaidAccount::Investments::TransactionsProcessor.new(@plaid_account, security_resolver: @security_resolver).process
+    end
+  end
+
+  test "an ordinary buy stays a Buy beside contribution buys" do
+    rows = [ trade_row("buy_contrib_4", "buy", "contribution"), trade_row("buy_plain_1", "buy", "buy") ]
+
+    assert_equal "Buy", process_plaid_transactions(rows, "buy_plain_1").trade.investment_activity_label
   end
 
   test "a cash contribution keeps its label and kind" do
@@ -397,12 +420,16 @@ class PlaidAccount::Investments::TransactionsProcessorTest < ActiveSupport::Test
     end
 
     def process_plaid_transaction(row)
-      @plaid_account.update!(raw_holdings_payload: { transactions: [ row ] })
+      process_plaid_transactions([ row ], row["investment_transaction_id"])
+    end
+
+    def process_plaid_transactions(rows, external_id)
+      @plaid_account.update!(raw_holdings_payload: { transactions: rows })
       @security_resolver.stubs(:resolve).returns(OpenStruct.new(security: securities(:aapl)))
 
       PlaidAccount::Investments::TransactionsProcessor.new(@plaid_account, security_resolver: @security_resolver).process
 
-      Entry.find_by!(external_id: row["investment_transaction_id"], source: "plaid")
+      Entry.find_by!(external_id: external_id, source: "plaid")
     end
 
     def classify(entry)

@@ -192,6 +192,20 @@ If another provider starts combining names, gate it the same way — do not wide
 rule engine generally. SimpleFIN is excluded on purpose: it has always emitted the
 combined form, so its rules were written against it.
 
+## Plaid investment securities and holdings
+
+[`PlaidAccount::Investments::SecurityResolver`](../../app/models/plaid_account/investments/security_resolver.rb)
+resolves a security with a ticker through `Security::Resolver`. A security without one
+(a 401(k) plan's own fund) uses a related security with a ticker when its
+`proxy_security_id` names one, and is otherwise tracked as an offline security under
+`PLAID:` plus a digest of its Plaid `security_id`, named after the fund. Securities are
+global, so the ticker must never be derived from a name that two plans can share.
+The [holdings processor](../../app/models/plaid_account/investments/holdings_processor.rb)
+sums Plaid's rows per security and currency before importing, because a retirement
+plan sends one row per money source and a holding is stored once per security, date
+and currency. A `buy` with subtype `contribution` is labelled Contribution unless the
+account's payload also carries a cash contribution row, which then records the inflow.
+
 ## Raw payload debugging
 
 Raw debugging is default-off. `SIMPLEFIN_DEBUG_RAW=1` and
