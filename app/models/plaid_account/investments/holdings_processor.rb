@@ -29,6 +29,7 @@ class PlaidAccount::Investments::HoldingsProcessor
 
     retire_rows_after(snapshot_date)
     retire_securities_missing_on(snapshot_date, current.map { |position| position[:security].id })
+    record_offline_prices(current, snapshot_date)
   end
 
   private
@@ -68,6 +69,38 @@ class PlaidAccount::Investments::HoldingsProcessor
       return if orphaned.empty?
 
       account.holdings.where(security_id: orphaned, account_provider_id: nil, security_locked: false, cost_basis_locked: false).delete_all
+    end
+
+    # A security no market data provider prices (a 401(k)'s own funds, offline
+    # plan tickers) has no price history, so between syncs its value could only
+    # be carried flat. Each sync stores the institution's price for it on that
+    # price's own date, building a history the holdings calculator reads.
+    # Securities with market data are left to their provider. A real price
+    # already stored for the date (a manual import, an earlier sync) is kept;
+    # only a carried-forward or provisional one is replaced.
+    def record_offline_prices(positions, snapshot_date)
+      positions.each do |position|
+        security = position[:security]
+        next unless security.offline? && position[:price].to_d.positive?
+
+        date = position[:price_date] || snapshot_date
+        next if date > Date.current
+
+        record = Security::Price.find_or_initialize_by(security: security, date: date, currency: position[:currency])
+        next if record.persisted? && !record.carried_forward? && !record.provisional?
+
+        record.update!(price: position[:price], carried_forward: false, provisional: false)
+      rescue ActiveRecord::RecordNotUnique
+        next
+      end
+    end
+
+    def plaid_holding_date(value)
+      return nil if value.blank?
+
+      Date.parse(value.to_s)
+    rescue ArgumentError, TypeError
+      nil
     end
 
     def retire_rows_after(snapshot_date)
@@ -120,7 +153,8 @@ class PlaidAccount::Investments::HoldingsProcessor
         next if quantity.nil? || price.nil?
 
         currency = plaid_holding["iso_currency_code"] || @currency || account.currency
-        position = positions[[ security.id, currency ]] ||= { security: security, currency: currency, quantity: BigDecimal("0"), amount: BigDecimal("0"), price: price }
+        price_date = plaid_holding_date(plaid_holding["institution_price_as_of"])
+        position = positions[[ security.id, currency ]] ||= { security: security, currency: currency, quantity: BigDecimal("0"), amount: BigDecimal("0"), price: price, price_date: price_date }
         position[:quantity] += quantity
         # BigDecimal arithmetic, so the amount has no floating point drift
         position[:amount] += quantity * price

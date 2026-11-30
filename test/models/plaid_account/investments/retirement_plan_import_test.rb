@@ -201,6 +201,38 @@ class PlaidAccount::Investments::RetirementPlanImportTest < ActiveSupport::TestC
     assert Holding.exists?(locked.id)
   end
 
+  test "each sync records the institution's price for offline plan funds, building a history" do
+    process_investments
+    tdf = security_for("sec_tdf2050")
+
+    assert_equal BigDecimal("25"), tdf.prices.find_by!(date: SNAPSHOT_DATE, currency: "USD").price
+    assert_equal BigDecimal("400"), security_for("sec_s_and_p_ct").prices.find_by!(date: SNAPSHOT_DATE).price
+    assert @esop.prices.exists?(date: SNAPSHOT_DATE), "an offline plan ticker gets its price too"
+    assert_not @vfiax.prices.exists?(date: SNAPSHOT_DATE), "a security with market data is left to its provider"
+
+    # The next sync, a day later at a new price, adds a day to the history.
+    next_day = SNAPSHOT_DATE + 1
+    payload = @plaid_account.raw_holdings_payload.deep_dup
+    payload["holdings"].each { |h| h["institution_price_as_of"] = next_day.to_s; h["institution_price"] = 26 if h["security_id"] == "sec_tdf2050" }
+    @plaid_account.update!(raw_holdings_payload: payload)
+    travel_to(next_day) { process_investments }
+
+    assert_equal [ BigDecimal("25"), BigDecimal("26") ], tdf.prices.where(date: [ SNAPSHOT_DATE, next_day ]).order(:date).pluck(:price)
+  end
+
+  test "a real stored price is kept; a carried-forward one is replaced" do
+    tdf = new_resolver.resolve(plaid_security_id: "sec_tdf2050").security
+    manual = tdf.prices.create!(date: SNAPSHOT_DATE, price: 24.5, currency: "USD")
+    lcei = new_resolver.resolve(plaid_security_id: "sec_lcei").security
+    carried = lcei.prices.create!(date: SNAPSHOT_DATE, price: 1, currency: "USD", carried_forward: true)
+
+    process_investments
+
+    assert_equal BigDecimal("24.5"), manual.reload.price
+    assert_equal BigDecimal("100"), carried.reload.price
+    assert_not carried.carried_forward?
+  end
+
   test "a brokerage account with tickered securities and brokerage cash imports as before" do
     @plaid_account.update!(plaid_subtype: "brokerage", current_balance: 1_750, raw_holdings_payload: {
       "securities" => [
