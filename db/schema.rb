@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -2310,6 +2310,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
     t.index ["retirement_plan_id"], name: "index_retirement_plan_accounts_on_retirement_plan_id"
   end
 
+  create_table "retirement_plan_client_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "lock_version", default: 0, null: false
+    t.uuid "retirement_plan_id", null: false
+    t.integer "schema_version", default: 1, null: false
+    t.jsonb "settings", default: {}, null: false
+    t.datetime "updated_at", null: false
+    t.index ["retirement_plan_id"], name: "index_retirement_plan_client_settings_on_retirement_plan_id", unique: true
+  end
+
   create_table "retirement_plan_streams", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "account_id"
     t.decimal "annual_amount", precision: 19, scale: 4, null: false
@@ -3391,6 +3401,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
   add_foreign_key "rejected_transfers", "transactions", column: "outflow_transaction_id", on_delete: :cascade
   add_foreign_key "retirement_plan_accounts", "accounts", on_delete: :cascade
   add_foreign_key "retirement_plan_accounts", "retirement_plans", on_delete: :cascade
+  add_foreign_key "retirement_plan_client_settings", "retirement_plans", on_delete: :cascade
   add_foreign_key "retirement_plan_streams", "accounts", on_delete: :nullify
   add_foreign_key "retirement_plan_streams", "retirement_plans", on_delete: :cascade
   add_foreign_key "retirement_plans", "users", on_delete: :cascade
