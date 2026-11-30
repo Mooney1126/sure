@@ -84,10 +84,12 @@ class RetirementPlan < ApplicationRecord
   # gets its own stream, so counting its payment here too would count it twice.
   LIVING_COSTS_EXCLUDED_KINDS = %w[investment_contribution loan_payment].freeze
 
-  # `as_of` dates the balances and the living costs window. The spending and
-  # income medians behind the savings rate are always today's: IncomeStatement
-  # takes them over the history up to now, so call this with today's date
-  # rather than a past one.
+  # `as_of` dates the balances and the window the medians are taken over: the
+  # 12 complete months before `as_of`'s month, for living costs and for the
+  # spending and income behind the savings rate alike. A median over the whole
+  # history let years of near-empty months from before an account was linked
+  # (a few dollars of interest each) pull the income far below what the
+  # household earns now.
   #
   # The assets come first: converting them can fetch and store a missing rate,
   # and the medians read stored rates only. Every account is converted, linked
@@ -98,8 +100,8 @@ class RetirementPlan < ApplicationRecord
 
     RetirementPlan::Projection.new(
       annual_living_costs: annual_living_costs(as_of),
-      annual_expenses: annual_expenses,
-      annual_income: annual_income,
+      annual_expenses: annual_expenses(as_of: as_of),
+      annual_income: annual_income(as_of: as_of),
       current_assets: current_assets,
       safe_withdrawal_rate: safe_withdrawal_rate,
       savings_rate: savings_rate
@@ -114,12 +116,12 @@ class RetirementPlan < ApplicationRecord
                                    current_assets: 0, safe_withdrawal_rate: safe_withdrawal_rate, savings_rate: savings_rate)
   end
 
-  def annual_income
-    income_statement.median_income(interval: "month").to_d * 12
+  def annual_income(as_of: Date.current)
+    income_statement.median_income(interval: "month", period: recent_period(as_of)).to_d * 12
   end
 
-  def annual_expenses
-    income_statement.median_expense(interval: "month", excluding_kinds: SAVING_KINDS).to_d * 12
+  def annual_expenses(as_of: Date.current)
+    income_statement.median_expense(interval: "month", excluding_kinds: SAVING_KINDS, period: recent_period(as_of)).to_d * 12
   end
 
   # --- The year-by-year planner ---------------------------------------------
@@ -370,10 +372,12 @@ class RetirementPlan < ApplicationRecord
     # The 12 whole months before the reference date's month. The median is
     # taken over the months in it with spending: a month with none is left
     # out, not counted as zero.
-    def living_costs_period(as_of)
+    # The 12 complete months before `as_of`'s month.
+    def recent_period(as_of)
       month_start = as_of.beginning_of_month
       Period.custom(start_date: month_start - 12.months, end_date: month_start - 1.day)
     end
+    alias_method :living_costs_period, :recent_period
 
     def annual_living_costs(as_of)
       income_statement.median_expense(
