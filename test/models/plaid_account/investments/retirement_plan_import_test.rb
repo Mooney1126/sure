@@ -262,7 +262,9 @@ class PlaidAccount::Investments::RetirementPlanImportTest < ActiveSupport::TestC
     assert_equal 250, account.cash_balance
     assert_equal "Buy", entry_for("inv_aapl_buy").trade.investment_activity_label
     assert_equal "Sell", entry_for("inv_aapl_sell").trade.investment_activity_label
-    assert_equal "Other", entry_for("inv_deposit").transaction.investment_activity_label
+    # An unmapped cash subtype is left to the adapter's name detector (upstream
+    # #5619); "ACH deposit" matches nothing, and FlowClassifier treats nil as Other.
+    assert_nil entry_for("inv_deposit").transaction.investment_activity_label
   end
 
   private
