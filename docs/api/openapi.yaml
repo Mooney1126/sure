@@ -5056,6 +5056,434 @@ components:
       properties:
         error:
           type: string
+    RetirementPlanStream:
+      type: object
+      required:
+      - id
+      - kind
+      - name
+      - annual_amount
+      - currency
+      - indexed
+      - valued_on
+      - source
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - expense
+          - income
+          - one_off
+          description: 'expense: recurring spending drawn once retired; income: a
+            pension or similar set against it; one_off: a single amount out of the
+            portfolio in its start year'
+        name:
+          type: string
+        annual_amount:
+          type: number
+          description: 'Amount per year (one_off: the whole amount), in `currency`'
+        currency:
+          type: string
+          description: ISO 4217; defaults to the family currency
+        start_year:
+          type: integer
+          nullable: true
+          description: First calendar year; null runs from today
+        end_year:
+          type: integer
+          nullable: true
+          description: Last calendar year; null runs to the end age
+        indexed:
+          type: boolean
+          description: Grows with the plan's inflation rate from valued_on
+        valued_on:
+          type: string
+          format: date
+          description: The date whose money the amount is in
+        source:
+          type: string
+          enum:
+          - seeded_living_costs
+          - seeded_loan
+          - manual
+        account_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The loan a seeded repayment came from
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RetirementPlanClientSettings:
+      type: object
+      required:
+      - schema_version
+      - settings
+      properties:
+        schema_version:
+          type: integer
+          enum:
+          - 1
+        settings:
+          type: object
+          additionalProperties: false
+          description: Client planner settings the server stores and validates but
+            does not compute with. Unknown keys are refused (422).
+          properties:
+            stocks:
+              type: number
+              minimum: 0
+              maximum: 1
+            rule:
+              type: string
+              enum:
+              - constant
+              - guardrails
+              - vpw
+              - percent
+            floor:
+              type: number
+              minimum: 0
+            method:
+              type: string
+              enum:
+              - monte_carlo
+              - bootstrap
+              - historical
+            savings_amount:
+              type: number
+              minimum: 0
+            balance_override:
+              type: number
+              minimum: 0
+            excluded_account_ids:
+              type: array
+              items:
+                type: string
+                format: uuid
+            tax_rate:
+              type: number
+              minimum: 0
+              maximum: 0.6
+            returns_adjustment:
+              type: number
+              enum:
+              - 0
+              - -0.01
+              - -0.02
+            spending_change:
+              type: object
+              required:
+              - rate
+              - from_age
+              additionalProperties: false
+              properties:
+                rate:
+                  type: number
+                  minimum: -1
+                  maximum: 1
+                from_age:
+                  type: integer
+                  minimum: 0
+                  maximum: 120
+            spending_steps:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required:
+                - label
+                - amount
+                - from_age
+                additionalProperties: false
+                properties:
+                  label:
+                    type: string
+                    maxLength: 100
+                  amount:
+                    type: number
+                  from_age:
+                    type: integer
+                    minimum: 0
+                    maximum: 120
+                  to_age:
+                    type: integer
+                    minimum: 0
+                    maximum: 120
+                    nullable: true
+    RetirementPlan:
+      type: object
+      required:
+      - persisted
+      - lock_version
+      - currency
+      - safe_withdrawal_rate
+      - expected_annual_return
+      - end_age
+      - inflation_rate
+      - mode
+      - return_volatility
+      - success_target
+      - streams
+      - funding_account_ids
+      - client_settings
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+          description: null until the plan is first saved
+        persisted:
+          type: boolean
+          description: false while the plan carries the defaults and has never been
+            saved
+        lock_version:
+          type: integer
+          description: Send back with PATCH; 0 before the first save
+        currency:
+          type: string
+          description: The family currency the figures are in
+        safe_withdrawal_rate:
+          type: number
+          description: Greater than 0, at most 1
+        expected_annual_return:
+          type: number
+          description: Greater than -1, at most 1
+        savings_rate:
+          type: number
+          nullable: true
+          description: null derives it from income and spending
+        retirement_date:
+          type: string
+          format: date
+          nullable: true
+        birth_year:
+          type: integer
+          nullable: true
+          minimum: 1900
+          maximum: 2100
+        end_age:
+          type: integer
+          minimum: 50
+          maximum: 120
+        inflation_rate:
+          type: number
+          description: Greater than -1, at most 1
+        mode:
+          type: string
+          enum:
+          - traditional
+          - fire
+        return_volatility:
+          type: number
+          description: Monte Carlo yearly volatility, 0 to 1
+        success_target:
+          type: number
+          description: Share of Monte Carlo paths that must last, greater than 0,
+            at most 1
+        streams_seeded_on:
+          type: string
+          format: date
+          nullable: true
+        streams:
+          type: array
+          items:
+            "$ref": "#/components/schemas/RetirementPlanStream"
+        funding_account_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: 'Empty means the default set: cash, investment and crypto accounts
+            in the user''s finances'
+        client_settings:
+          "$ref": "#/components/schemas/RetirementPlanClientSettings"
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    RetirementPlanConflict:
+      type: object
+      required:
+      - error
+      - message
+      - retirement_plan
+      properties:
+        error:
+          type: string
+          enum:
+          - conflict
+        message:
+          type: string
+        retirement_plan:
+          "$ref": "#/components/schemas/RetirementPlan"
+    RetirementPlanProjection:
+      type: object
+      required:
+      - as_of
+      - currency
+      - persisted
+      - mode
+      - financially_independent
+      - current_assets
+      - milestones
+      properties:
+        as_of:
+          type: string
+          format: date
+        currency:
+          type: string
+        persisted:
+          type: boolean
+        mode:
+          type: string
+          enum:
+          - traditional
+          - fire
+        fi_number:
+          type: number
+          nullable: true
+          description: Living costs over the withdrawal rate; null with no spending
+        progress:
+          type: number
+          nullable: true
+          description: Current assets over the FI number; passes 1 once independent
+        financially_independent:
+          type: boolean
+        current_assets:
+          type: number
+        annual_living_costs:
+          type: number
+        annual_expenses:
+          type: number
+        annual_income:
+          type: number
+        effective_savings_rate:
+          type: number
+        annual_contribution:
+          type: number
+        unconverted_account_count:
+          type: integer
+        unconverted_stream_count:
+          type: integer
+        fire_solution:
+          type: object
+          nullable: true
+          properties:
+            retirement_year:
+              type: integer
+              nullable: true
+            retirement_age:
+              type: integer
+              nullable: true
+            depletion_age:
+              type: integer
+              nullable: true
+        simulation:
+          type: object
+          nullable: true
+          properties:
+            retirement_year:
+              type: integer
+            survives:
+              type: boolean
+            depletion_year:
+              type: integer
+              nullable: true
+            depletion_age:
+              type: integer
+              nullable: true
+            rows:
+              type: array
+              items:
+                type: object
+                properties:
+                  year:
+                    type: integer
+                  age:
+                    type: integer
+                  start_value:
+                    type: number
+                  contribution:
+                    type: number
+                  withdrawal:
+                    type: number
+                  growth:
+                    type: number
+                  end_value:
+                    type: number
+                  end_value_real:
+                    type: number
+        milestones:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                enum:
+                - fi_25
+                - fi_50
+                - fi_75
+                - fi_100
+                - coast
+              year:
+                type: integer
+                nullable: true
+              age:
+                type: integer
+                nullable: true
+              reached_already:
+                type: boolean
+        monte_carlo:
+          type: object
+          nullable: true
+          properties:
+            retirement_year:
+              type: integer
+            first_year:
+              type: integer
+            paths:
+              type: integer
+            volatility:
+              type: number
+            success_target:
+              type: number
+            success_rate:
+              type: number
+            stress_success_rate:
+              type: number
+            percentiles:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: number
+              description: 'p10..p90: the portfolio at the end of each year from first_year,
+                in today''s money'
+            confident_year:
+              type: integer
+              nullable: true
+              description: Only with include=confident_year
+            heatmap:
+              type: array
+              nullable: true
+              items:
+                type: array
+                items:
+                  type: object
+              description: 'Only with include=heatmap: 5x5 success rates over return
+                and savings-rate steps'
 paths:
   "/api/v1/account_statements":
     get:
@@ -6413,6 +6841,8 @@ paths:
                       - transaction_category_clear
                       - transfer_match
                       - budget_write
+                      - retirement_plan
+                      - retirement_plan_projection
         '401':
           description: missing or invalid credentials
   "/api/v1/cash_flow":
@@ -9668,6 +10098,316 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/retirement_plan":
+    get:
+      summary: Show the caller's retirement plan
+      tags:
+      - Retirement Plan
+      description: 'The authenticated user''s own plan (plans are per user; there
+        is no sharing). Before the first change it is the unsaved defaults, with `persisted:
+        false` and `lock_version: 0`.'
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: plan shown
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlan"
+        '401':
+          description: missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Change the caller's retirement plan
+      tags:
+      - Retirement Plan
+      description: Sets any of the plan columns and merges client settings key by
+        key (a key set to null is removed). Creates the plan on the first change,
+        and seeds its streams once from the user's spending and loans. `lock_version`
+        must be the value last read; when the plan has changed since, the response
+        is 409 with the current plan. Unknown attributes or settings keys are refused
+        (422). Needs read_write.
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: plan changed (or created)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlan"
+        '409':
+          description: lock_version is stale; the current plan is attached
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlanConflict"
+        '422':
+          description: invalid value, unknown attribute or unknown settings key
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: read-only key or guest
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - retirement_plan
+              - lock_version
+              properties:
+                lock_version:
+                  type: integer
+                retirement_plan:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    safe_withdrawal_rate:
+                      type: number
+                    expected_annual_return:
+                      type: number
+                    savings_rate:
+                      type: number
+                      nullable: true
+                    retirement_date:
+                      type: string
+                      format: date
+                      nullable: true
+                    birth_year:
+                      type: integer
+                      nullable: true
+                    end_age:
+                      type: integer
+                      minimum: 50
+                      maximum: 120
+                    inflation_rate:
+                      type: number
+                    mode:
+                      type: string
+                      enum:
+                      - traditional
+                      - fire
+                    return_volatility:
+                      type: number
+                    success_target:
+                      type: number
+                    client_settings:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        schema_version:
+                          type: integer
+                        settings:
+                          type: object
+                          description: Keys from RetirementPlanClientSettings.settings;
+                            null removes a key
+        required: true
+  "/api/v1/retirement_plan/projection":
+    get:
+      summary: Compute the caller's retirement figures
+      tags:
+      - Retirement Plan
+      description: 'The planner''s own figures for today, computed on request and
+        not stored: FI number and progress, the year-by-year path (traditional: to
+        the retirement date; FIRE: to the solved year), the FIRE solution, milestones
+        and a Monte Carlo summary. Path, milestones and Monte Carlo are null or empty
+        until the plan has a birth year (and, for a traditional plan, a retirement
+        date); Monte Carlo also needs a saved plan.'
+      security:
+      - apiKeyAuth: []
+      parameters:
+      - name: include
+        in: query
+        required: false
+        description: 'Comma-separated costly extras: confident_year, heatmap'
+        schema:
+          type: string
+      responses:
+        '200':
+          description: figures computed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlanProjection"
+        '401':
+          description: missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/retirement_plan/funding_accounts":
+    put:
+      summary: Replace the accounts that fund the plan
+      tags:
+      - Retirement Plan
+      description: Replaces the plan's funding accounts. An empty list returns to
+        the default set (the user's cash, investment and crypto accounts). Each id
+        must be a cash, investment or crypto account the user counts in their finances.
+        Creates the plan if needed. Needs read_write.
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: funding accounts replaced
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlan"
+        '422':
+          description: an account that cannot fund the plan
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - account_ids
+              properties:
+                account_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+        required: true
+  "/api/v1/retirement_plan/streams":
+    post:
+      summary: Add a stream to the plan
+      tags:
+      - Retirement Plan
+      description: Adds a manual spending, income or one-off stream. Creates the plan
+        if needed. Needs read_write.
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: stream added
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlanStream"
+        '422':
+          description: invalid stream
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - stream
+              properties:
+                stream:
+                  type: object
+                  required:
+                  - kind
+                  - name
+                  - annual_amount
+                  additionalProperties: false
+                  properties:
+                    kind:
+                      type: string
+                      enum:
+                      - expense
+                      - income
+                      - one_off
+                    name:
+                      type: string
+                    annual_amount:
+                      type: number
+                      exclusiveMinimum: 0
+                    currency:
+                      type: string
+                    start_year:
+                      type: integer
+                      nullable: true
+                    end_year:
+                      type: integer
+                      nullable: true
+                    indexed:
+                      type: boolean
+                    valued_on:
+                      type: string
+                      format: date
+                    account_id:
+                      type: string
+                      format: uuid
+                      nullable: true
+        required: true
+  "/api/v1/retirement_plan/streams/{id}":
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: Stream ID
+      schema:
+        type: string
+    patch:
+      summary: Change a stream
+      tags:
+      - Retirement Plan
+      description: Changes any of a stream's fields (same body as create, every field
+        optional). Needs read_write.
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: stream changed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RetirementPlanStream"
+        '404':
+          description: not one of the caller's streams
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - stream
+              properties:
+                stream:
+                  type: object
+        required: true
+    delete:
+      summary: Delete a stream
+      tags:
+      - Retirement Plan
+      description: Deletes a stream, seeded or manual. A deleted seeded stream is
+        not seeded again. Needs read_write.
+      security:
+      - apiKeyAuth: []
+      responses:
+        '204':
+          description: stream deleted
+        '404':
+          description: not one of the caller's streams
   "/api/v1/rule_runs":
     get:
       summary: List rule runs

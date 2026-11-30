@@ -2163,5 +2163,184 @@ RSpec.configure do |config|
     JSON.parse(Rails.root.join("docs/api/financekit/schemas.json").read)
   )
 
+  # The retirement plan API (this fork). Rates are fractions: 0.04 is 4%.
+  rate = ->(description) { { type: :number, description: description } }
+  config.openapi_specs["openapi.yaml"][:components][:schemas].merge!(
+    RetirementPlanStream: {
+      type: :object,
+      required: %w[id kind name annual_amount currency indexed valued_on source],
+      properties: {
+        id: { type: :string, format: :uuid },
+        kind: { type: :string, enum: %w[expense income one_off],
+                description: 'expense: recurring spending drawn once retired; income: a pension or similar set against it; ' \
+                             'one_off: a single amount out of the portfolio in its start year' },
+        name: { type: :string },
+        annual_amount: { type: :number, description: 'Amount per year (one_off: the whole amount), in `currency`' },
+        currency: { type: :string, description: 'ISO 4217; defaults to the family currency' },
+        start_year: { type: :integer, nullable: true, description: 'First calendar year; null runs from today' },
+        end_year: { type: :integer, nullable: true, description: 'Last calendar year; null runs to the end age' },
+        indexed: { type: :boolean, description: "Grows with the plan's inflation rate from valued_on" },
+        valued_on: { type: :string, format: :date, description: 'The date whose money the amount is in' },
+        source: { type: :string, enum: %w[seeded_living_costs seeded_loan manual] },
+        account_id: { type: :string, format: :uuid, nullable: true, description: 'The loan a seeded repayment came from' },
+        created_at: { type: :string, format: :'date-time' },
+        updated_at: { type: :string, format: :'date-time' }
+      }
+    },
+    RetirementPlanClientSettings: {
+      type: :object,
+      required: %w[schema_version settings],
+      properties: {
+        schema_version: { type: :integer, enum: RetirementPlan::ClientSetting::SCHEMAS.keys },
+        settings: {
+          type: :object,
+          additionalProperties: false,
+          description: 'Client planner settings the server stores and validates but does not compute with. ' \
+                       'Unknown keys are refused (422).',
+          properties: {
+            stocks: { type: :number, minimum: 0, maximum: 1 },
+            rule: { type: :string, enum: RetirementPlan::ClientSetting::RULES },
+            floor: { type: :number, minimum: 0 },
+            method: { type: :string, enum: RetirementPlan::ClientSetting::METHODS },
+            savings_amount: { type: :number, minimum: 0 },
+            balance_override: { type: :number, minimum: 0 },
+            excluded_account_ids: { type: :array, items: { type: :string, format: :uuid } },
+            tax_rate: { type: :number, minimum: 0, maximum: 0.6 },
+            returns_adjustment: { type: :number, enum: [ 0, -0.01, -0.02 ] },
+            spending_change: {
+              type: :object, required: %w[rate from_age], additionalProperties: false,
+              properties: { rate: { type: :number, minimum: -1, maximum: 1 }, from_age: { type: :integer, minimum: 0, maximum: 120 } }
+            },
+            spending_steps: {
+              type: :array, maxItems: RetirementPlan::ClientSetting::MAX_SPENDING_STEPS,
+              items: {
+                type: :object, required: %w[label amount from_age], additionalProperties: false,
+                properties: {
+                  label: { type: :string, maxLength: RetirementPlan::ClientSetting::MAX_LABEL_LENGTH },
+                  amount: { type: :number },
+                  from_age: { type: :integer, minimum: 0, maximum: 120 },
+                  to_age: { type: :integer, minimum: 0, maximum: 120, nullable: true }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    RetirementPlan: {
+      type: :object,
+      required: %w[persisted lock_version currency safe_withdrawal_rate expected_annual_return end_age inflation_rate mode
+                   return_volatility success_target streams funding_account_ids client_settings],
+      properties: {
+        id: { type: :string, format: :uuid, nullable: true, description: 'null until the plan is first saved' },
+        persisted: { type: :boolean, description: 'false while the plan carries the defaults and has never been saved' },
+        lock_version: { type: :integer, description: 'Send back with PATCH; 0 before the first save' },
+        currency: { type: :string, description: 'The family currency the figures are in' },
+        safe_withdrawal_rate: rate.call('Greater than 0, at most 1'),
+        expected_annual_return: rate.call('Greater than -1, at most 1'),
+        savings_rate: { type: :number, nullable: true, description: 'null derives it from income and spending' },
+        retirement_date: { type: :string, format: :date, nullable: true },
+        birth_year: { type: :integer, nullable: true, minimum: 1900, maximum: 2100 },
+        end_age: { type: :integer, minimum: 50, maximum: 120 },
+        inflation_rate: rate.call('Greater than -1, at most 1'),
+        mode: { type: :string, enum: RetirementPlan::MODES },
+        return_volatility: rate.call('Monte Carlo yearly volatility, 0 to 1'),
+        success_target: rate.call('Share of Monte Carlo paths that must last, greater than 0, at most 1'),
+        streams_seeded_on: { type: :string, format: :date, nullable: true },
+        streams: { type: :array, items: { '$ref' => '#/components/schemas/RetirementPlanStream' } },
+        funding_account_ids: { type: :array, items: { type: :string, format: :uuid },
+                               description: 'Empty means the default set: cash, investment and crypto accounts in the user\'s finances' },
+        client_settings: { '$ref' => '#/components/schemas/RetirementPlanClientSettings' },
+        created_at: { type: :string, format: :'date-time', nullable: true },
+        updated_at: { type: :string, format: :'date-time', nullable: true }
+      }
+    },
+    RetirementPlanConflict: {
+      type: :object,
+      required: %w[error message retirement_plan],
+      properties: {
+        error: { type: :string, enum: %w[conflict] },
+        message: { type: :string },
+        retirement_plan: { '$ref' => '#/components/schemas/RetirementPlan' }
+      }
+    },
+    RetirementPlanProjection: {
+      type: :object,
+      required: %w[as_of currency persisted mode financially_independent current_assets milestones],
+      properties: {
+        as_of: { type: :string, format: :date },
+        currency: { type: :string },
+        persisted: { type: :boolean },
+        mode: { type: :string, enum: RetirementPlan::MODES },
+        fi_number: { type: :number, nullable: true, description: 'Living costs over the withdrawal rate; null with no spending' },
+        progress: { type: :number, nullable: true, description: 'Current assets over the FI number; passes 1 once independent' },
+        financially_independent: { type: :boolean },
+        current_assets: { type: :number },
+        annual_living_costs: { type: :number },
+        annual_expenses: { type: :number },
+        annual_income: { type: :number },
+        effective_savings_rate: { type: :number },
+        annual_contribution: { type: :number },
+        unconverted_account_count: { type: :integer },
+        unconverted_stream_count: { type: :integer },
+        fire_solution: {
+          type: :object, nullable: true,
+          properties: {
+            retirement_year: { type: :integer, nullable: true },
+            retirement_age: { type: :integer, nullable: true },
+            depletion_age: { type: :integer, nullable: true }
+          }
+        },
+        simulation: {
+          type: :object, nullable: true,
+          properties: {
+            retirement_year: { type: :integer },
+            survives: { type: :boolean },
+            depletion_year: { type: :integer, nullable: true },
+            depletion_age: { type: :integer, nullable: true },
+            rows: {
+              type: :array,
+              items: {
+                type: :object,
+                properties: %w[year age].index_with { { type: :integer } }.merge(
+                  %w[start_value contribution withdrawal growth end_value end_value_real].index_with { { type: :number } }
+                )
+              }
+            }
+          }
+        },
+        milestones: {
+          type: :array,
+          items: {
+            type: :object,
+            properties: {
+              key: { type: :string, enum: %w[fi_25 fi_50 fi_75 fi_100 coast] },
+              year: { type: :integer, nullable: true },
+              age: { type: :integer, nullable: true },
+              reached_already: { type: :boolean }
+            }
+          }
+        },
+        monte_carlo: {
+          type: :object, nullable: true,
+          properties: {
+            retirement_year: { type: :integer },
+            first_year: { type: :integer },
+            paths: { type: :integer },
+            volatility: { type: :number },
+            success_target: { type: :number },
+            success_rate: { type: :number },
+            stress_success_rate: { type: :number },
+            percentiles: { type: :object, additionalProperties: { type: :array, items: { type: :number } },
+                           description: "p10..p90: the portfolio at the end of each year from first_year, in today's money" },
+            confident_year: { type: :integer, nullable: true, description: 'Only with include=confident_year' },
+            heatmap: { type: :array, nullable: true, items: { type: :array, items: { type: :object } },
+                       description: 'Only with include=heatmap: 5x5 success rates over return and savings-rate steps' }
+          }
+        }
+      }
+    }
+  )
+
   config.openapi_format = :yaml
 end

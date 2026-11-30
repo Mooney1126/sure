@@ -9,6 +9,8 @@ class Api::V1::CapabilitiesController < Api::V1::BaseController
     transaction_category_clear
     transfer_match
     budget_write
+    retirement_plan
+    retirement_plan_projection
   ].freeze
 
   before_action :ensure_read_scope

@@ -851,6 +851,11 @@ Rails.application.routes.draw do
       resources :account_statements, only: [ :index, :show, :create ]
       resources :balances, only: [ :index, :show ]
       resource :capabilities, only: :show
+      resource :retirement_plan, only: [ :show, :update ] do
+        get :projection
+        put :funding_accounts
+        resources :streams, only: [ :create, :update, :destroy ], controller: "retirement_plan_streams"
+      end
       resources :budgets, only: [ :index, :show, :update ]
       resources :budget_categories, only: [ :index, :show, :update ]
       resources :categories, only: [ :index, :show, :create ]
