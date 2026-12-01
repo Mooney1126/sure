@@ -185,9 +185,10 @@ class Api::V1::TransactionsController < Api::V1::BaseController
 
         @entry.sync_account_later if sync_needed
         @entry.lock_saved_attributes!
-        # Lock the label explicitly: a tag save above resets saved_changes, and
-        # a null sent over a nil label is no change, yet both are user choices.
+        # Lock these explicitly: a tag save above resets saved_changes, and a
+        # null sent over a nil value is no change, yet both are user choices.
         @entry.transaction.lock_attr!(:investment_activity_label) if activity_label_provided?
+        @entry.transaction.lock_attr!(:category_id) if category_clear_requested?
         @entry.mark_user_modified! if user_modified_requested?
 
         @transaction = @entry.transaction
