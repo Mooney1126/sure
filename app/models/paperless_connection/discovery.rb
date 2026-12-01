@@ -9,6 +9,11 @@ class PaperlessConnection::Discovery
     "period_start" => { name: PaperlessConnection::PERIOD_START_FIELD_NAME, data_type: "date" },
     "period_end" => { name: PaperlessConnection::PERIOD_END_FIELD_NAME, data_type: "date" }
   }.freeze
+  # Used when present with the right type; never reported missing or created.
+  OPTIONAL_FIELDS = {
+    "opening_balance" => { name: PaperlessConnection::OPENING_BALANCE_FIELD_NAME, data_type: "monetary" },
+    "closing_balance" => { name: PaperlessConnection::CLOSING_BALANCE_FIELD_NAME, data_type: "monetary" }
+  }.freeze
 
   Result = Data.define(:field_ids, :account_field, :tag_id, :document_type_ids, :missing_fields, :invalid_fields, :missing_tag, :api_version) do
     def complete?
@@ -49,6 +54,11 @@ class PaperlessConnection::Discovery
       else
         field_ids[key] = field["id"]
       end
+    end
+
+    OPTIONAL_FIELDS.each do |key, spec|
+      field = by_name[spec[:name].downcase]
+      field_ids[key] = field["id"] if field && field["data_type"] == spec[:data_type]
     end
 
     tag = client.tags(name: PaperlessConnection::TAG_NAME).find { |t| t["name"].to_s.casecmp?(PaperlessConnection::TAG_NAME) }

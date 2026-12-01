@@ -78,6 +78,10 @@ class Paperless::Client
     all_pages("/api/document_types/")
   end
 
+  def correspondent(id)
+    request(:get, "/api/correspondents/#{Integer(id)}/")
+  end
+
   def correspondents(name:)
     all_pages("/api/correspondents/", name__iexact: name)
   end

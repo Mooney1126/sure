@@ -209,6 +209,98 @@ class PaperlessConnection::ImporterTest < ActiveSupport::TestCase
     end
   end
 
+  test "fills balances from Opening/Closing Balance and names from the correspondent and account" do
+    stub_paperless_schema(options: [ { id: @account.id, label: @account.name } ], balance_fields: true)
+    document = paperless_document(id: 301, account: @account, period_start: "2026-07-01", period_end: "2026-09-30", tags: [ SURE_TAG_ID ],
+                                  extra_fields: [ { field: OPENING_FIELD_ID, value: "USD809029.50" }, { field: CLOSING_FIELD_ID, value: "819201.34" } ])
+    stub_paperless_documents([ document ])
+    stub_paperless_metadata(301)
+
+    sync!
+
+    statement = @family.account_statements.find_by!(paperless_document_id: 301)
+    assert_equal BigDecimal("809029.50"), statement.opening_balance.to_d
+    assert_equal BigDecimal("819201.34"), statement.closing_balance.to_d
+    assert_equal "Empower", statement.institution_name_hint
+    assert_equal @account.name, statement.account_name_hint
+    assert_equal "809029.5", statement.sanitized_parser_output.dig("paperless", "applied", "opening_balance")
+    assert_not_requested :patch, paperless_url("/api/documents/301/")
+  end
+
+  test "a value typed in Sure is kept while values from an earlier sync follow Paperless" do
+    stub_paperless_schema(options: [ { id: @account.id, label: @account.name } ], balance_fields: true)
+    fields = ->(opening, closing) { [ { field: OPENING_FIELD_ID, value: opening }, { field: CLOSING_FIELD_ID, value: closing } ] }
+    document = paperless_document(id: 302, account: @account, period_start: "2026-07-01", period_end: "2026-09-30", tags: [ SURE_TAG_ID ],
+                                  extra_fields: fields.call("USD100.00", "USD200.00"))
+    stub_paperless_documents([ document ])
+    stub_paperless_metadata(302)
+    sync!
+
+    statement = @family.account_statements.find_by!(paperless_document_id: 302)
+    statement.update!(closing_balance: 250, institution_name_hint: "Empower Retirement")
+
+    changed = document.merge(modified: "2026-10-05T10:00:00Z", custom_fields: document[:custom_fields].first(3) + fields.call("USD110.00", "USD210.00"))
+    stub_paperless_documents([ changed ])
+    sync!
+
+    statement.reload
+    assert_equal BigDecimal("110"), statement.opening_balance.to_d
+    assert_equal BigDecimal("250"), statement.closing_balance.to_d
+    assert_equal "Empower Retirement", statement.institution_name_hint
+  end
+
+  test "replaces a name guessed from the filename" do
+    stub_paperless_schema(options: [ { id: @account.id, label: @account.name } ])
+    document = paperless_document(id: 303, account: @account, period_start: "2026-07-01", period_end: "2026-09-30", tags: [ SURE_TAG_ID ])
+    stub_paperless_documents([ document ])
+    stub_paperless_metadata(303)
+    sync!
+
+    statement = @family.account_statements.find_by!(paperless_document_id: 303)
+    guess = "20260701 20260930 Empower LockheedMartinCorporationSalariedSavingsPlan"
+    statement.update_columns(filename: "20260701_20260930_Empower_LockheedMartinCorporationSalariedSavingsPlan.pdf",
+                             institution_name_hint: guess, account_name_hint: guess,
+                             sanitized_parser_output: statement.sanitized_parser_output.to_h.except("paperless"))
+
+    stub_paperless_documents([ document.merge(modified: "2026-10-06T10:00:00Z") ])
+    sync!
+
+    statement.reload
+    assert_equal "Empower", statement.institution_name_hint
+    assert_equal @account.name, statement.account_name_hint
+  end
+
+  test "writes Sure's balances into empty Opening/Closing Balance fields" do
+    stub_paperless_schema(options: [ { id: @account.id, label: @account.name } ], balance_fields: true)
+    text = "Your quarterly statement\nStatement period: July 1, 2026 to September 30, 2026\nOpening balance $1,000.00\nClosing balance $1,200.00"
+    document = paperless_document(id: 304, account: @account, content: text, tags: [ SURE_TAG_ID ])
+    stub_paperless_documents([ document ])
+    stub_paperless_metadata(304)
+    stub_paperless_document_update(document)
+
+    sync!
+
+    body = nil
+    assert_requested(:patch, paperless_url("/api/documents/304/")) { |request| body = JSON.parse(request.body) }
+    values = body["custom_fields"].to_h { |entry| [ entry["field"], entry["value"] ] }
+    assert_equal "USD1000.00", values[OPENING_FIELD_ID]
+    assert_equal "USD1200.00", values[CLOSING_FIELD_ID]
+  end
+
+  test "ignores balance fields of the wrong type and amounts in another currency" do
+    stub_paperless_schema(options: [ { id: @account.id, label: @account.name } ], balance_fields: :wrong_type)
+    document = paperless_document(id: 305, account: @account, period_start: "2026-07-01", period_end: "2026-09-30", tags: [ SURE_TAG_ID ],
+                                  extra_fields: [ { field: OPENING_FIELD_ID, value: "EUR10.00" }, { field: CLOSING_FIELD_ID, value: "USD20.00" } ])
+    stub_paperless_documents([ document ])
+    stub_paperless_metadata(305)
+
+    sync!
+
+    statement = @family.account_statements.find_by!(paperless_document_id: 305)
+    assert_nil statement.opening_balance
+    assert_nil statement.closing_balance
+  end
+
   private
     def sync!
       result = PaperlessConnection::Syncer.new(@connection.reload).sync

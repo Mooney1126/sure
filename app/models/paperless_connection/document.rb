@@ -34,6 +34,10 @@ class PaperlessConnection::Document
     nil
   end
 
+  def correspondent_id
+    attributes["correspondent"].presence&.to_i
+  end
+
   def tag_ids
     Array(attributes["tags"]).map(&:to_i)
   end
@@ -57,6 +61,18 @@ class PaperlessConnection::Document
     Date.iso8601(value.to_s) if value.present?
   rescue Date::Error
     nil
+  end
+
+  MONETARY_PATTERN = /\A(?<currency>[A-Za-z]{3})?\s*(?<amount>-?\d+(?:\.\d+)?)\z/
+
+  # A Paperless monetary value ("USD1234.50", or "1234.50" in the field's
+  # default currency) as [amount, currency or nil].
+  def monetary_value(field_id)
+    value = field_value(field_id)
+    match = value.to_s.strip.match(MONETARY_PATTERN) if value.present?
+    return nil unless match
+
+    [ BigDecimal(match[:amount]), match[:currency]&.upcase ]
   end
 
   # The account UUID chosen in the select field. Older Paperless versions

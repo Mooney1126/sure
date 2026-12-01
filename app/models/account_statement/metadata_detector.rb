@@ -89,6 +89,39 @@ class AccountStatement::MetadataDetector
     end
   end
 
+  # The institution/account name guessed from a filename: what is left once
+  # dates, years, months and a last-4 are removed. "_" counts as a word
+  # character for \b, so separators become spaces before dates are removed;
+  # otherwise "20211001_20211231_Empower" keeps its dates.
+  def self.filename_name_hint(filename)
+    basename = File.basename(filename.to_s, ".*")
+    basename
+      .gsub(LAST4_PATTERN, "")
+      .gsub(/\b\d{4}[-_\.]\d{1,2}(?:[-_\.]\d{1,2})?\b/, "")
+      .tr("_-", " ")
+      .gsub(/\b\d{8}\b/, "")
+      .gsub(/\b(?:19|20)\d{2}\b/, "")
+      .gsub(/\b(?:0?[1-9]|1[0-2])\b/, "")
+      .squish
+      .presence
+  end
+
+  # Every name hint a filename may have produced, including the one from
+  # before separators were handled, so a guess can be told from a typed name.
+  def self.filename_name_hints(filename)
+    basename = File.basename(filename.to_s, ".*")
+    legacy = basename
+      .gsub(LAST4_PATTERN, "")
+      .gsub(/\b\d{4}[-_\.]\d{1,2}(?:[-_\.]\d{1,2})?\b/, "")
+      .gsub(/\b\d{8}\b/, "")
+      .tr("_-", " ")
+      .gsub(/\b(?:19|20)\d{2}\b/, "")
+      .gsub(/\b(?:0?[1-9]|1[0-2])\b/, "")
+      .squish
+      .presence
+    [ filename_name_hint(filename), legacy ].compact.uniq
+  end
+
   private
 
     def detect_from_filename
@@ -122,17 +155,7 @@ class AccountStatement::MetadataDetector
         detected = true
       end
 
-      hint = basename
-        .gsub(LAST4_PATTERN, "")
-        .gsub(/\b\d{4}[-_\.]\d{1,2}(?:[-_\.]\d{1,2})?\b/, "")
-        .gsub(/\b\d{8}\b/, "")
-        .tr("_-", " ")
-        .gsub(/\b(?:19|20)\d{2}\b/, "")
-        .gsub(/\b(?:0?[1-9]|1[0-2])\b/, "")
-        .squish
-        .presence
-
-      if (meaningful_hint = meaningful_filename_hint(hint))
+      if (meaningful_hint = meaningful_filename_hint(self.class.filename_name_hint(statement.filename)))
         statement.institution_name_hint ||= meaningful_hint
         statement.account_name_hint ||= meaningful_hint
         detected = true

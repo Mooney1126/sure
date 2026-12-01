@@ -13,8 +13,13 @@ require "digest/md5"
 #   this family) leaves its statement in the Statement Vault inbox, unlinked.
 # - A document deleted in Paperless leaves its statement in place, marked
 #   missing, so balances and coverage are not lost silently.
-# - Back in Paperless, empty Period Start/End are filled from Sure's period
-#   and the "Sure" tag is added, merged with what the document already has.
+# - Opening/Closing Balance (optional money fields) fill the statement's
+#   balances; the correspondent fills the institution and the linked account
+#   the account name. A value someone typed in Sure is never replaced: only a
+#   blank value, one an earlier sync wrote, or a guess from the filename.
+# - Back in Paperless, empty Period Start/End and Opening/Closing Balance are
+#   filled from Sure and the "Sure" tag is added, merged with what the
+#   document already has.
 class PaperlessConnection::Importer
   Stats = Struct.new(:created, :updated, :unchanged, :unlinked, :missing, :skipped, keyword_init: true) do
     def self.empty
@@ -178,10 +183,59 @@ class PaperlessConnection::Importer
       end
 
       AccountStatement::MetadataDetector.new(statement, content: nil, text: document.content).apply if detect_text && document.content.present?
+      apply_paperless_values(statement, document)
 
       statement.paperless_modified_at = document.modified_at
       statement.paperless_synced_at = Time.current
       statement.paperless_missing_at = nil
+    end
+
+    # Values Sure takes from Paperless, recorded under
+    # sanitized_parser_output["paperless"]["applied"] so a later sync can tell
+    # them from an edit made in Sure.
+    def apply_paperless_values(statement, document)
+      applied = statement.sanitized_parser_output.to_h.dig("paperless", "applied").to_h
+      changes = {}
+
+      { "opening_balance" => "opening_balance", "closing_balance" => "closing_balance" }.each do |key, attribute|
+        amount, currency = document.monetary_value(discovery.field_ids[key])
+        next if amount.nil?
+        next if currency && statement.currency.present? && currency != statement.currency.upcase
+
+        current = statement.public_send(attribute)
+        next unless current.nil? || (applied[attribute].present? && current.to_d == applied[attribute].to_d)
+
+        statement.public_send("#{attribute}=", amount)
+        changes[attribute] = amount.to_s("F")
+      end
+
+      names = { "institution_name_hint" => correspondent_name(document.correspondent_id), "account_name_hint" => statement.account&.name }
+      guesses = AccountStatement::MetadataDetector.filename_name_hints(statement.filename)
+      names.each do |attribute, value|
+        next if value.blank?
+
+        current = statement.public_send(attribute)
+        next unless current.blank? || current == applied[attribute] || guesses.include?(current)
+
+        statement.public_send("#{attribute}=", value.truncate(255))
+        changes[attribute] = statement.public_send(attribute)
+      end
+
+      return if changes.empty?
+
+      output = statement.sanitized_parser_output.to_h
+      statement.sanitized_parser_output = output.merge("paperless" => output["paperless"].to_h.merge("applied" => applied.merge(changes)))
+    end
+
+    def correspondent_name(id)
+      return nil if id.nil?
+
+      @correspondent_names ||= {}
+      return @correspondent_names[id] if @correspondent_names.key?(id)
+
+      @correspondent_names[id] = client.correspondent(id)["name"].to_s.strip.presence
+    rescue Paperless::Client::Error
+      @correspondent_names[id] = nil
     end
 
     def clear_account(statement, document)
@@ -222,6 +276,12 @@ class PaperlessConnection::Importer
       values[discovery.field_ids["period_start"]] = statement.period_start_on&.iso8601
       values[discovery.field_ids["period_end"]] = statement.period_end_on&.iso8601
       values[account_field_id] = statement.account_id if statement.account_id && !document.field_set?(account_field_id)
+      { "opening_balance" => statement.opening_balance, "closing_balance" => statement.closing_balance }.each do |key, amount|
+        field_id = discovery.field_ids[key]
+        next if field_id.blank? || amount.nil? || statement.currency.blank? || document.field_set?(field_id)
+
+        values[field_id] = "#{statement.currency.upcase}#{format("%.2f", amount.to_d)}"
+      end
       merged_fields = document.merged_custom_fields(values.compact)
 
       tag_id = discovery.tag_id

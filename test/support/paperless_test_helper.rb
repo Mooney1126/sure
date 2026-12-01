@@ -8,6 +8,9 @@ module PaperlessTestHelper
   START_FIELD_ID = 12
   END_FIELD_ID = 13
   OTHER_FIELD_ID = 14
+  OPENING_FIELD_ID = 15
+  CLOSING_FIELD_ID = 16
+  CORRESPONDENT_ID = 5
   SURE_TAG_ID = 7
   OTHER_TAG_ID = 3
   DOCUMENT_TYPES = { "Investment Statement" => 21, "Bank Statement" => 22, "Credit Card Statement" => 23 }.freeze
@@ -44,13 +47,21 @@ module PaperlessTestHelper
     }
   end
 
-  def stub_paperless_schema(options: [], missing: [], tag: true)
+  def stub_paperless_schema(options: [], missing: [], tag: true, balance_fields: false, correspondent: "Empower")
     fields = [
       account_field_json(options),
       { id: START_FIELD_ID, name: "Period Start", data_type: "date", extra_data: {} },
       { id: END_FIELD_ID, name: "Period End", data_type: "date", extra_data: {} },
       { id: OTHER_FIELD_ID, name: "Invoice Number", data_type: "string", extra_data: {} }
-    ].reject { |field| missing.include?(field[:name]) }
+    ]
+    if balance_fields
+      fields << { id: OPENING_FIELD_ID, name: "Opening Balance", data_type: "monetary", extra_data: { default_currency: "USD" } }
+      fields << { id: CLOSING_FIELD_ID, name: "Closing Balance", data_type: balance_fields == :wrong_type ? "string" : "monetary", extra_data: { default_currency: "USD" } }
+    end
+    fields = fields.reject { |field| missing.include?(field[:name]) }
+
+    stub_request(:get, paperless_url("/api/correspondents/#{CORRESPONDENT_ID}/"))
+      .to_return(json_response({ id: CORRESPONDENT_ID, name: correspondent }))
 
     stub_request(:get, paperless_url("/api/custom_fields/")).with(query: hash_including({}))
       .to_return(json_response(paperless_page(fields)))
@@ -78,7 +89,7 @@ module PaperlessTestHelper
       title: title || "Empower statement #{id}",
       created: period_end || "2026-09-30",
       modified: modified,
-      correspondent: 5,
+      correspondent: CORRESPONDENT_ID,
       document_type: 21,
       tags: tags,
       custom_fields: custom_fields,

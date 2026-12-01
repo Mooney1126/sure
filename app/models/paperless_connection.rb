@@ -10,6 +10,10 @@ class PaperlessConnection < ApplicationRecord
   ACCOUNT_FIELD_NAME = "Sure Account"
   PERIOD_START_FIELD_NAME = "Period Start"
   PERIOD_END_FIELD_NAME = "Period End"
+  # Optional money fields, filled in Paperless by hand or by a tool such as
+  # paperless-gpt. Sure reads them when they exist and are of type monetary.
+  OPENING_BALANCE_FIELD_NAME = "Opening Balance"
+  CLOSING_BALANCE_FIELD_NAME = "Closing Balance"
   TAG_NAME = "Sure"
   DOCUMENT_TYPE_NAMES = {
     "investment" => "Investment Statement",
