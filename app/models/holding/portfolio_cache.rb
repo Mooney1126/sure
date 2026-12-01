@@ -63,6 +63,25 @@ class Holding::PortfolioCache
     )
   end
 
+  # The earliest price known for an offline security (a plan fund with no
+  # market data), when `date` comes before it. Such a fund often has prices
+  # only from the provider's recent snapshots; without this, every earlier day
+  # leaves the fund out of the holdings altogether, so the history loses its
+  # value until the first snapshot. Carrying the earliest price back values it
+  # at a constant price instead. Nil for an online security, which gets real
+  # price history, or on and after the earliest known date.
+  def get_back_filled_price(security_id, date)
+    security = @security_cache[security_id]
+    return nil unless security && security[:security].offline?
+
+    earliest_date, entry = security[:prices_by_date].select { |_, e| e.price&.price.to_d.positive? }.min_by(&:first)
+    return nil unless entry && date < earliest_date
+
+    get_price(security_id, earliest_date)&.then do |price|
+      Security::Price.new(security_id: security_id, date: date, price: price.price, currency: price.currency)
+    end
+  end
+
   def get_securities
     @security_cache.map { |_, v| v[:security] }
   end

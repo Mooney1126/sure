@@ -116,6 +116,7 @@ class Holding::ReverseCalculator
         next if @security_ids && !@security_ids.include?(security_id)
 
         price = portfolio_cache.get_price(security_id, date, source: price_source)
+        price ||= portfolio_cache.get_back_filled_price(security_id, date) if price_source.nil?
 
         if price.nil?
           next

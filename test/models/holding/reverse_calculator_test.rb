@@ -45,6 +45,27 @@ class Holding::ReverseCalculatorTest < ActiveSupport::TestCase
     end
   end
 
+  test "an offline fund without trades is carried back at its earliest known price" do
+    fund = Security.create!(ticker: "PLANFUND", name: "Plan fund", offline: true)
+    voo = Security.create!(ticker: "VOO", name: "Vanguard S&P 500 ETF")
+    snapshot_date = Date.current
+    @account.holdings.create!(security: fund, date: snapshot_date, qty: 100, price: 25, amount: 2500, currency: "USD")
+    @account.holdings.create!(security: voo, date: snapshot_date, qty: 10, price: 500, amount: 5000, currency: "USD")
+    create_trade(voo, qty: 10, date: 3.days.ago.to_date, price: 500, account: @account)
+
+    snapshot = OpenStruct.new(to_h: { fund.id => 100, voo.id => 10 })
+    calculated = Holding::ReverseCalculator.new(@account, portfolio_snapshot: snapshot).calculate
+
+    fund_rows = calculated.select { |h| h.security_id == fund.id }.sort_by(&:date)
+    assert_equal @account.start_date, fund_rows.first.date
+    assert fund_rows.all? { |h| h.qty == 100 && h.price == 25 && h.amount == 2500 }
+    assert_equal (@account.start_date..snapshot_date).count, fund_rows.size
+
+    # An online security gets no made-up price: no row before its first known price.
+    voo_dates = calculated.select { |h| h.security_id == voo.id }.map(&:date)
+    assert_equal 3.days.ago.to_date, voo_dates.min
+  end
+
   # Should be able to handle this case, although we should not be reverse-syncing an account without provided current day holdings
   test "reverse portfolio with trades but without current day holdings" do
     voo = Security.create!(ticker: "VOO", name: "Vanguard S&P 500 ETF")
