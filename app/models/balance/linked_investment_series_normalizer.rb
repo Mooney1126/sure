@@ -54,9 +54,12 @@ class Balance::LinkedInvestmentSeriesNormalizer
           .minimum(:date)
 
         stable_holding_dates = stable_provider_holding_start_dates(account_ids)
+        anchor_dates = Entry.where(account_id: account_ids, entryable_type: "Valuation", source: AccountStatement::BalanceAnchors::SOURCE)
+          .group(:account_id)
+          .minimum(:date)
 
         account_ids.filter_map do |account_id|
-          [ activity_dates[account_id], stable_holding_dates[account_id] ].compact.min
+          [ activity_dates[account_id], stable_holding_dates[account_id], anchor_dates[account_id] ].compact.min
         end.max
       end
 
@@ -136,8 +139,9 @@ class Balance::LinkedInvestmentSeriesNormalizer
     )
   end
 
+  # Statement balances extend the supported history back to the first one.
   def supported_history_start_date
-    [ first_provider_activity_date, stable_provider_holding_start_date ].compact.min
+    [ first_provider_activity_date, stable_provider_holding_start_date, first_statement_anchor&.date ].compact.min
   end
 
   private
@@ -146,6 +150,10 @@ class Balance::LinkedInvestmentSeriesNormalizer
     # measure change (gains, holdings), the opening anchor balance for balance
     # views when the anchor marks the inception date, 0 otherwise.
     def opening_amount(first_supported_history_date)
+      if first_statement_anchor && first_statement_anchor.date == first_supported_history_date
+        return view.to_sym == :balance ? first_statement_anchor.amount : 0
+      end
+
       case view.to_sym
       when :gains, :holdings_balance
         0
@@ -179,6 +187,15 @@ class Balance::LinkedInvestmentSeriesNormalizer
       active_points.first&.date == series.values.first&.date &&
         active_points.length == series.values.length &&
         active_points.first&.value == series.values.first&.value
+    end
+
+    def first_statement_anchor
+      return @first_statement_anchor if defined?(@first_statement_anchor)
+
+      @first_statement_anchor = account.entries
+        .where(entryable_type: "Valuation", source: AccountStatement::BalanceAnchors::SOURCE)
+        .order(:date)
+        .first
     end
 
     def first_provider_activity_date

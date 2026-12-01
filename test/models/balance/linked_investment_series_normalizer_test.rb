@@ -614,4 +614,36 @@ class Balance::LinkedInvestmentSeriesNormalizerTest < ActiveSupport::TestCase
     assert_equal [ holdings_start_date, Date.current ], normalized.values.map(&:date)
     assert_equal Money.new(5000, "USD"), normalized.values.first.value
   end
+
+  test "statement balance valuations extend the supported history back to the first one" do
+    account = families(:empty).accounts.create!(name: "Linked 401k", balance: 0, currency: "USD", accountable: Investment.new)
+    coinstats_item = account.family.coinstats_items.create!(name: "CoinStats", api_key: "test-key")
+    account.account_providers.create!(provider: coinstats_item.coinstats_accounts.create!(name: "Provider", currency: "USD"))
+
+    anchor_date = 40.days.ago.to_date
+    account.entries.create!(date: 5.days.ago.to_date, name: "Trade", amount: 100, currency: "USD", source: "plaid", entryable: Transaction.new)
+    account.entries.create!(date: anchor_date, name: "Statement balance", amount: 800, currency: "USD",
+                            source: AccountStatement::BalanceAnchors::SOURCE, external_id: "account_statement:x:#{anchor_date}",
+                            entryable: Valuation.new(kind: "reconciliation"))
+
+    assert_equal anchor_date, Balance::LinkedInvestmentSeriesNormalizer.supported_history_start_date(account)
+    assert_equal anchor_date, Balance::LinkedInvestmentSeriesNormalizer.send(:common_supported_history_start_date, [ account.id ])
+
+    raw_series = Series.new(
+      start_date: 50.days.ago.to_date, end_date: Date.current, interval: "1 week",
+      values: [
+        Series::Value.new(date: 50.days.ago.to_date, date_formatted: "", value: Money.new(0, "USD")),
+        Series::Value.new(date: 20.days.ago.to_date, date_formatted: "", value: Money.new(850, "USD")),
+        Series::Value.new(date: Date.current, date_formatted: "", value: Money.new(900, "USD"))
+      ],
+      favorable_direction: account.favorable_direction
+    )
+    normalized = I18n.with_locale(:en) do
+      Current.stubs(:family).returns(account.family)
+      Balance::LinkedInvestmentSeriesNormalizer.new(account: account, series: raw_series).normalize
+    end
+
+    assert_equal [ anchor_date, 20.days.ago.to_date, Date.current ], normalized.values.map(&:date)
+    assert_equal Money.new(800, "USD"), normalized.values.first.value
+  end
 end

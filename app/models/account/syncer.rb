@@ -13,6 +13,7 @@ class Account::Syncer
     end
     Rails.logger.info("Processing balances (#{account.linked? ? 'reverse' : 'forward'})")
     import_market_data
+    sync_statement_balance_anchors
     materialize_balances(window_start_date: sync.window_start_date)
     apply_provider_balance_overrides
     report_anchor_dated_away_from_holdings
@@ -37,6 +38,16 @@ class Account::Syncer
       return if used.nil? || used == Account.where(id: account.id).pick(:cost_basis_method)
 
       account.sync_later
+    end
+
+    # Statement balances become reconciliation valuations before the balances
+    # are worked out, so the history passes through them. A failure leaves the
+    # valuations as they were and the sync goes on.
+    def sync_statement_balance_anchors
+      AccountStatement::BalanceAnchors.new(account).sync!
+    rescue => e
+      Rails.logger.error("Statement balance anchors failed for account #{account.id}: #{e.class}: #{e.message}")
+      Sentry.capture_exception(e)
     end
 
     def materialize_balances(window_start_date: nil)

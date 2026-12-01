@@ -43,6 +43,7 @@ class AccountStatement < ApplicationRecord
   has_one_attached :original_file, dependent: :purge_later
 
   after_destroy_commit :ignore_paperless_document
+  after_commit :resync_balance_anchors, if: :balance_anchor_inputs_changed?
 
   # A paperless statement mirrors a Paperless document and has no file in Sure.
   # A manual upload keeps its file until it has been filed in Paperless.
@@ -457,6 +458,23 @@ class AccountStatement < ApplicationRecord
   end
 
   private
+
+    ANCHOR_INPUTS = %w[opening_balance closing_balance period_start_on period_end_on account_id review_status currency].freeze
+
+    def balance_anchor_inputs_changed?
+      destroyed? || (previous_changes.keys & ANCHOR_INPUTS).any?
+    end
+
+    # The account sync turns statement balances into valuations; a change to
+    # one asks the statement's account (and the one it left) to sync.
+    def resync_balance_anchors
+      ids = [ account_id, (previous_changes["account_id"]&.first unless destroyed?) ].compact.uniq
+      Account.where(id: ids).find_each do |account|
+        account.sync_later if AccountStatement::BalanceAnchors.eligible?(account)
+      end
+    rescue StandardError => e
+      Rails.logger.warn("AccountStatement could not ask for an account sync: #{e.class}")
+    end
 
     # Deleting a mirrored statement in Sure leaves the document in Paperless;
     # it is not mirrored again unless it changes there.
